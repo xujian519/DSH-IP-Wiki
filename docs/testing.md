@@ -17,7 +17,8 @@
 | `notes.spec.ts` | 坏的决策记录 fixture 必须被逐条点名（目录、`Status`、骨架四段、Alternatives 非空）；真实的 `docs/notes/**` 必须 0 问题 |
 | `data-model-schema.spec.ts` | 五类 v1 记录样本必须通过严格 JSON Schema；删掉证据、原文位置、理由、身份、路径约束或风险枚举后必须失败 |
 | `data-model-validator.spec.ts` | 合法快照必须通过；未知来源、引文哈希不符、失效标签、隐私越级、关系目标缺失、自关联、重复关系、摘要冲突与替代状态不一致必须被逐项点名 |
-| `package-runtime.spec.ts` | 真实构建、打包并解包后，Host 能从发布包读取 JSON Schema 并解析 YAML；删掉发布包里的 Schema 必须启动失败 |
+| `package-runtime.spec.ts` | 真实构建、打包并解包后，Host 能从发布包读取 JSON Schema 并解析 YAML，Client 单文件只 `require` shell 模块表内的 React 入口；删掉发布包里的 Schema 必须启动失败 |
+| `client-contract.spec.ts` | Client 单文件契约负控制：只允许 shell 模块表的 React 入口；`require("process")`、`require("buffer")`、相对 chunk 等漂移必须被逐条点名 |
 | `html-anchor.spec.ts` | 保存的 HTML 快照锚点提取：`id`/`name` 与前导 `#`、引号/无引号/实体属性、命名与数字实体及非法码点、`script`/`style` 跳过与未闭合原始文本、空元素与自闭合标签、嵌套锚点、错配结束标签、游离 `<`、注释/CDATA/声明/处理指令跳过和多元素命中 |
 | `traceability.spec.ts` | Raw 资产存在/字节数/SHA-256、抽取文本缺失与引文、page/section/paragraph/char-range locator，以及 `web_anchor` 按 HTML 快照（含 `application/xhtml+xml` 与带参数媒体类型）的通过、组合 locator、锚点缺失、引文在锚点外、空锚点与无快照报错 |
 | `wiki-store.spec.ts` | 真实临时库上的批次提交在落盘前拦住结构、决策、哈希和跨文件错误；版本逐字节保存；提交令牌未写成、写入失败或进程中断时恢复前版，遇到未知手工修改拒绝覆盖；读取时按 Raw 资产、引文与 locator 核对结果派生 `needs_review`，且不改写磁盘正文；提交 `web_anchor` 不匹配时在修改 HTML 快照与清单前报 `evidence-unverified` |

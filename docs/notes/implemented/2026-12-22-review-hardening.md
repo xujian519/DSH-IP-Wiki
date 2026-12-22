@@ -31,7 +31,7 @@ Status: implemented
 
 ## Consequences
 
-- 全量门禁：`PATH=/opt/homebrew/bin:$PATH pnpm run check` 通过，926 项测试通过、7 项环境评测跳过，全部 `src/**` 文件的行、分支、函数、语句覆盖率 100%；`pnpm run build` 通过（`lib/index.js` 294.92 kB / 78.05 gzip，`lib/client.js` 588.55 kB / 123.07 gzip（`yaml` 内联进 Client 单文件））。
+- 全量门禁：`PATH=/opt/homebrew/bin:$PATH pnpm run check` 通过，926 项测试通过、7 项环境评测跳过，全部 `src/**` 文件的行、分支、函数、语句覆盖率 100%；`pnpm run build` 通过（`lib/index.js` 294.92 kB / 78.05 gzip，`lib/client.js` 588.55 kB / 123.07 gzip（`yaml` 内联进 Client 单文件；后续 `yaml` 改为其 browser 构建并补齐裸 `require` 构建门禁，见[客户端产物只引用 shell 模块表](2026-12-23-client-shell-module-table.md)））。
 - `source_batch` 的算法变化会让相同清单在旧实现产出的批次号与新实现不同；已有库若保存旧批次号的清单，与新扫描比对时会被视为不同批次，需在新的无决定库上重新导入（当前迁入验收均使用临时库）。
 - 提案正文差异现在需要 `fetchWikiDocument` 返回的 `sha256`（服务端已提供，客户端解析为可选以兼容旧响应）；旧 Host 不返回该字段时不会提前标记陈旧，确认时仍由服务端 `before_sha256` 拦截。
 - 读取 `Raw/sources/<id>/source.yaml` 缺失或损坏时不再让整库读取失败，相关记录读取时派生 `needs_review`；写路径仍严格拒绝不完整来源。

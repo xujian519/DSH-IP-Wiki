@@ -13,7 +13,7 @@
 
 ## 不可违反的架构约束
 
-1. **Client 半边必须符合 DSH 动态客户端契约**：单文件 CJS；唯一副作用是 `window.__ModuleLoader__.load({id, factory})`；只允许 `react` / `react/jsx-runtime` / `react-dom` / `react-dom/client` 走 shell 的模块表，其余依赖全部内联。构建期由 `tsdown.config.ts` 的 `client-shape` 插件拦截：出现兄弟文件或同步 `require('./x.js')` 即构建失败。
+1. **Client 半边必须符合 DSH 动态客户端契约**：单文件 CJS；唯一副作用是 `window.__ModuleLoader__.load({id, factory})`；只允许 `react` / `react/jsx-runtime` / `react-dom` / `react-dom/client` 走 shell 的模块表，其余依赖全部内联。构建期由 `tsdown.config.ts` 的 `client-shape` 插件拦截：出现兄弟文件、同步 `require('./x.js')` 或任何不在 shell 模块表中的裸 `require`（如 Node 的 `process`/`buffer`）即构建失败；`yaml` 在 Client 侧固定解析到其 browser 构建（[客户端产物只引用 shell 模块表](notes/implemented/2026-12-23-client-shell-module-table.md)）。
 2. **守卫头与前缀只有一个家**：`src/shared/wire.ts`。Host 路由与 Client 请求都从这里取，两侧各写一份副本就是一条必然漂移的缝。
 3. **路由自带守卫**：`/api` 之外的路径必须校验 `x-dsh-ip-wiki` 请求头（跨源表单/图片请求设不了它），并在浏览器送 `Sec-Fetch-Site` 时只接受 `same-origin` / `none`；重复头按拒绝处理（`String(site)` 落到两个白名单值之外）。
 4. **旧卡片 HTTP 写入面只有五条 POST，其中四条可回滚**。读路由只答 GET；写路由只有 `/draft/confirm`、`/draft/discard`、`/draft/revert`、`/index/rebuild`、`/card/delete`。草稿只落 `.dsh-ip-wiki/`；`cards/` 被 `confirmDraft` 写（有备份）与 `deleteCard` 删（**无备份、不可回滚**）；`index/card-index.json` 只由 `rebuildIndex` 写（`confirmDraft`/`deleteCard` 写完后自动重建，且**重建前把旧索引字节并入这次草稿的备份**，于是 `revertDraft` 把旧字节放回去而不是再重建一次——confirm→revert 因此逐字节复原，有真库哈希证据）。备份在 `.dsh-ip-wiki/backups/<id>/`。不写 `raw/`；检索的关键词索引只在进程内存里，**向量缓存另落一份在库外**——路径由 `embedding.apiKeyFile` 所在目录推导（默认 `~/.dsh/ip-wiki/vectors.json`），内容按卡片的内容哈希键控、只含当前语料、原子写入，**库里始终不含插件的任何派生文件**（决策记录：[向量缓存落库外与启动预热](notes/implemented/2026-10-02-vector-cache-outside-library.md)）。

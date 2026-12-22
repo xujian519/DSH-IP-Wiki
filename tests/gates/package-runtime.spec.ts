@@ -7,6 +7,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { clientBundleProblems } from '../../tsdown.config'
 
 const root = process.cwd()
 
@@ -33,6 +34,8 @@ describe('built Host package runtime', () => {
       expect(initialized.status, `${initialized.stdout}\n${initialized.stderr}`).toBe(0)
       const built = run('pnpm', ['run', 'build'], copyRoot)
       expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0)
+      const clientBundle = await readFile(join(copyRoot, 'lib/client.js'), 'utf8')
+      expect(clientBundleProblems(clientBundle)).toEqual([])
       const packed = run('pnpm', ['pack', '--pack-destination', temp], copyRoot)
       expect(packed.status, `${packed.stdout}\n${packed.stderr}`).toBe(0)
       const archive = (await readdir(temp)).find(name => name.endsWith('.tgz'))

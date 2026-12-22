@@ -12,6 +12,8 @@
  * nothing else may be imported from DSH packages (types only). The plugin ships
  * no lazy chunk, so no other file may be referenced from the entry.
  */
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { defineConfig } from 'tsdown'
 
 /** Package name the client module loader registers the factory under. */
@@ -19,6 +21,38 @@ const PACKAGE_NAME = 'dsh-ip-wiki'
 
 /** Module-table specifiers the shell shares; everything else is inlined. */
 const CLIENT_EXTERNALS = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client']
+
+/**
+ * The browser build of `yaml`: its Node build calls `require("process")` and
+ * `require("buffer")` lazily, which the shell's module table does not provide.
+ */
+const YAML_BROWSER_ENTRY = join(
+  dirname(createRequire(import.meta.url).resolve('yaml/package.json')),
+  'browser/index.js',
+)
+
+/** A bare `require("…")` call left in the client factory output. */
+const REQUIRE_CALL = /(?<![\w$.])require\((['"])([^'"]+)\1\)/gu
+
+/**
+ * Specifiers the client bundle may require from the shell module table.
+ * @param code - the emitted `client.js` text.
+ * @returns one message per disallowed require call, empty when it is sound.
+ */
+export function clientBundleProblems(code: string): string[] {
+  const problems: string[] = []
+  for (const match of code.matchAll(REQUIRE_CALL)) {
+    const specifier = match[2] ?? ''
+    if (specifier.startsWith('.')) {
+      problems.push(`client bundle: require("${specifier}") would not resolve in the browser`)
+      continue
+    }
+    if (!CLIENT_EXTERNALS.includes(specifier)) {
+      problems.push(`client bundle: require("${specifier}") is not in the shell module table`)
+    }
+  }
+  return problems
+}
 
 export default defineConfig([
   {
@@ -48,6 +82,9 @@ export default defineConfig([
     dts: false,
     clean: false,
     sourcemap: false,
+    alias: {
+      yaml: YAML_BROWSER_ENTRY,
+    },
     deps: {
       neverBundle: (specifier: string) => CLIENT_EXTERNALS.includes(specifier),
       alwaysBundle: (specifier: string) => !CLIENT_EXTERNALS.includes(specifier),
@@ -73,10 +110,8 @@ export default defineConfig([
         if (chunk === undefined || chunk.type !== 'chunk') {
           throw new Error('client bundle: entry chunk client.js was not emitted')
         }
-        const eager = /require\((['"])\.\/[^'"]+\1\)/u.exec(chunk.code)
-        if (eager !== null) {
-          throw new Error(`client bundle: ${eager[0]} would not resolve in the browser`)
-        }
+        const [problem] = clientBundleProblems(chunk.code)
+        if (problem !== undefined) throw new Error(problem)
       },
     }],
     outputOptions: {
