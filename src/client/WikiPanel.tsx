@@ -1041,12 +1041,14 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
           <label className="iw-wiki-inbox-field">
             <span>{t.wikiInboxFileLabel}</span>
             <input
+              key={fileName}
               type="file"
               accept=".txt,.md,.markdown,text/plain,text/markdown"
               aria-label={t.wikiInboxFileLabel}
               onChange={(event) => {
                 const file = event.target.files?.[0]
                 if (file === undefined) return
+                setFormError(null)
                 setFileName(file.name)
                 void file.text().then(
                   (content) => { setText(content) },

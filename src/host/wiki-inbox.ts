@@ -130,7 +130,7 @@ async function readOptional(path: string): Promise<Buffer | undefined> {
 
 async function writeAtomic(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
-  const temporary = `${path}.tmp`
+  const temporary = `${path}.${randomUUID().replace(/-/gu, '')}.tmp`
   await writeFile(temporary, content)
   await rename(temporary, path)
 }
@@ -319,13 +319,83 @@ function compareText(left: string, right: string): number {
   return Number(left > right) - Number(left < right)
 }
 
-/**
- * Import one material into Raw and append its Inbox runtime record.
- * @param root - library root.
- * @param request - validated material metadata, text and origin.
- * @returns the new inbox item, with `duplicate` set when the Raw source already existed.
- */
-export async function importWikiInboxMaterial(root: string, request: WikiInboxMaterialRequest): Promise<InboxItem> {
+let inboxTail: Promise<void> = Promise.resolve()
+
+async function exclusiveInbox<T>(task: () => Promise<T>): Promise<T> {
+  const previous = inboxTail
+  let release!: () => void
+  inboxTail = previous.then(() => new Promise<void>((resolve) => { release = resolve }))
+  await previous
+  try {
+    return await task()
+  } finally {
+    release()
+  }
+}
+
+async function rawSourceNames(root: string): Promise<string[]> {
+  try {
+    const entries = await readdir(inside(root, 'Raw', 'sources'), { withFileTypes: true })
+    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort(compareText)
+  } catch {
+    return []
+  }
+}
+
+function manifestAsset(manifest: SourceManifestRecord): SourceManifestRecord['files'][number] {
+  return manifest.files[0] as SourceManifestRecord['files'][number]
+}
+
+function assertManifestMatchesContent(
+  manifest: SourceManifestRecord,
+  contentSha: string,
+  bytes: number,
+  sourceId: string,
+): void {
+  const asset = manifestAsset(manifest)
+  if (asset.sha256 !== contentSha || asset.bytes !== bytes) {
+    throw new WikiInboxError(`Raw 来源已存在但与正文不一致：${sourceId}`)
+  }
+}
+
+async function findRawSourceByContent(
+  root: string,
+  contentSha: string,
+  bytes: number,
+): Promise<SourceManifestRecord | undefined> {
+  for (const name of await rawSourceNames(root)) {
+    const manifestBytes = await readOptional(inside(root, 'Raw', 'sources', name, 'source.yaml'))
+    if (manifestBytes === undefined) continue
+    let manifest: SourceManifestRecord
+    try {
+      manifest = parseSourceManifestBytes(manifestBytes, name)
+    } catch {
+      continue
+    }
+    const asset = manifestAsset(manifest)
+    if (asset.sha256 === contentSha && asset.bytes === bytes) return manifest
+  }
+  return undefined
+}
+
+async function ensureDuplicateFiles(root: string, manifest: SourceManifestRecord, text: string): Promise<void> {
+  await writeRawFile(root, manifestAsset(manifest).path, text)
+  const rawText = Buffer.from(text, 'utf8')
+  for (const extracted of manifest.extracted_text ?? []) {
+    const path = inside(root, 'Raw', ...extracted.path.split('/'))
+    const existing = await readOptional(path)
+    if (existing === undefined) {
+      if (extracted.extractor !== 'raw-text') throw new WikiInboxError(`来源抽取文本缺失：${extracted.path}`)
+      await writeRawFile(root, extracted.path, text)
+      continue
+    }
+    if (extracted.extractor === 'raw-text' && !existing.equals(rawText)) {
+      throw new WikiInboxError(`来源抽取文本与正文不一致：${extracted.path}`)
+    }
+  }
+}
+
+async function importWikiInboxMaterialUnlocked(root: string, request: WikiInboxMaterialRequest): Promise<InboxItem> {
   const title = request.title.trim()
   if (title === '') throw new WikiInboxError('材料标题不能为空')
   if (canonicalQuote(request.text) === '') throw new WikiInboxError('材料正文不能为空')
@@ -348,42 +418,46 @@ export async function importWikiInboxMaterial(root: string, request: WikiInboxMa
   let manifest: SourceManifestRecord
   if (existingBytes !== undefined) {
     manifest = parseSourceManifestBytes(existingBytes, sourceId)
-    const asset = manifest.files[0] as SourceManifestRecord['files'][number]
-    if (asset.sha256 !== contentSha || asset.bytes !== bytes) {
-      throw new WikiInboxError(`Raw 来源已存在但与正文不一致：${sourceId}`)
-    }
+    assertManifestMatchesContent(manifest, contentSha, bytes, sourceId)
     duplicate = true
   } else {
-    manifest = {
-      schema_version: 1,
-      id: sourceId,
-      source_type: request.source_type,
-      title,
-      captured_at: capturedAt,
-      confidentiality: request.confidentiality,
-      origin: format.origin,
-      files: [{
-        asset_id: assetId,
-        path: `${base}/assets/original${format.extension}`,
-        media_type: format.mediaType,
-        bytes,
-        sha256: contentSha,
-      }],
-      extracted_text: [{
-        path: `${base}/extracted/content.txt`,
-        extractor: 'raw-text',
-        extractor_version: '1',
-      }],
+    const existing = await findRawSourceByContent(root, contentSha, bytes)
+    if (existing !== undefined) {
+      manifest = existing
+      duplicate = true
+    } else {
+      manifest = {
+        schema_version: 1,
+        id: sourceId,
+        source_type: request.source_type,
+        title,
+        captured_at: capturedAt,
+        confidentiality: request.confidentiality,
+        origin: format.origin,
+        files: [{
+          asset_id: assetId,
+          path: `${base}/assets/original${format.extension}`,
+          media_type: format.mediaType,
+          bytes,
+          sha256: contentSha,
+        }],
+        extracted_text: [{
+          path: `${base}/extracted/content.txt`,
+          extractor: 'raw-text',
+          extractor_version: '1',
+        }],
+      }
+      validateRecord('sourceManifest', manifest)
+      await writeRawFile(root, `${base}/assets/original${format.extension}`, request.text)
+      await writeRawFile(root, `${base}/extracted/content.txt`, request.text)
+      await writeRawFile(root, `${base}/source.yaml`, stringifyYaml(manifest))
     }
-    validateRecord('sourceManifest', manifest)
-    await writeRawFile(root, `${base}/assets/original${format.extension}`, request.text)
-    await writeRawFile(root, `${base}/extracted/content.txt`, request.text)
-    await writeRawFile(root, `${base}/source.yaml`, stringifyYaml(manifest))
   }
+  if (duplicate) await ensureDuplicateFiles(root, manifest, request.text)
   const stored: StoredInboxItem = {
     schema_version: 1,
     id: `inb_${randomUUID().replace(/-/gu, '')}`,
-    source_id: sourceId,
+    source_id: manifest.id,
     stage: 'received',
     duplicate,
     imported_at: new Date().toISOString(),
@@ -394,6 +468,16 @@ export async function importWikiInboxMaterial(root: string, request: WikiInboxMa
     `${JSON.stringify(stored, null, 2)}\n`,
   )
   return inboxItemOf(stored, manifest)
+}
+
+/**
+ * Import one material into Raw and append its Inbox runtime record.
+ * @param root - library root.
+ * @param request - validated material metadata, text and origin.
+ * @returns the new inbox item, with `duplicate` set when the Raw source already existed.
+ */
+export async function importWikiInboxMaterial(root: string, request: WikiInboxMaterialRequest): Promise<InboxItem> {
+  return exclusiveInbox(() => importWikiInboxMaterialUnlocked(root, request))
 }
 
 /**
@@ -432,6 +516,18 @@ export async function readWikiInboxItem(root: string, id: string): Promise<WikiI
   return { item: inboxItemOf(stored, source), source, content }
 }
 
+async function setWikiInboxStageUnlocked(root: string, request: WikiInboxStageRequest): Promise<InboxItem> {
+  if (!isInboxStage(request.stage)) throw new WikiInboxError(`收件箱阶段无效：${String(request.stage)}`)
+  const stored = await readStoredInboxItem(root, request.id)
+  const manifest = await readSourceManifest(root, stored.source_id)
+  const next: StoredInboxItem = { ...stored, stage: request.stage }
+  await writeAtomic(
+    inside(root, ...INBOX_DIR.split('/'), `${next.id}.json`),
+    `${JSON.stringify(next, null, 2)}\n`,
+  )
+  return inboxItemOf(next, manifest)
+}
+
 /**
  * Move one inbox item between `received` and `discussing`.
  * @param root - library root.
@@ -439,13 +535,5 @@ export async function readWikiInboxItem(root: string, id: string): Promise<WikiI
  * @returns the updated item.
  */
 export async function setWikiInboxStage(root: string, request: WikiInboxStageRequest): Promise<InboxItem> {
-  if (!isInboxStage(request.stage)) throw new WikiInboxError(`收件箱阶段无效：${String(request.stage)}`)
-  const stored = await readStoredInboxItem(root, request.id)
-  const next: StoredInboxItem = { ...stored, stage: request.stage }
-  await writeAtomic(
-    inside(root, ...INBOX_DIR.split('/'), `${next.id}.json`),
-    `${JSON.stringify(next, null, 2)}\n`,
-  )
-  const manifest = await readSourceManifest(root, next.source_id)
-  return inboxItemOf(next, manifest)
+  return exclusiveInbox(() => setWikiInboxStageUnlocked(root, request))
 }

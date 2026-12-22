@@ -16,6 +16,7 @@ import {
   type InboxStage,
   type WikiInboxMaterialRequest,
 } from '../src/host/wiki-inbox'
+import type { SourceManifestRecord } from '../src/host/data-model'
 import { fileSha256 } from '../src/host/record-runtime'
 import { readWikiSnapshot } from '../src/host/wiki-store'
 
@@ -58,6 +59,31 @@ async function writeRaw(targetRoot: string, relativePath: string, content: strin
 async function expectInboxError(promise: Promise<unknown>, message: string | RegExp): Promise<void> {
   await expect(promise).rejects.toThrow(WikiInboxError)
   await expect(promise).rejects.toThrow(message)
+}
+
+function manifestFor(sourceId: string, text: string, overrides: Partial<SourceManifestRecord> = {}): SourceManifestRecord {
+  return {
+    schema_version: 1,
+    id: sourceId,
+    source_type: 'judgment',
+    title: '已有来源',
+    captured_at: '2026-12-22T08:00:00.000Z',
+    confidentiality: 'internal',
+    origin: { kind: 'clip' },
+    files: [{
+      asset_id: `as_${sourceId.slice('src_'.length)}`,
+      path: `sources/${sourceId}/assets/original.txt`,
+      media_type: 'text/plain',
+      bytes: Buffer.byteLength(text, 'utf8'),
+      sha256: fileSha256(text),
+    }],
+    extracted_text: [{
+      path: `sources/${sourceId}/extracted/content.txt`,
+      extractor: 'raw-text',
+      extractor_version: '1',
+    }],
+    ...overrides,
+  }
 }
 
 describe('the material inbox', () => {
@@ -147,6 +173,103 @@ describe('the material inbox', () => {
     const second = await importWikiInboxMaterial(root, { ...BASE, text: '另一份材料。' })
     const items = await listWikiInboxItems(root)
     expect(items.map(item => item.id)).toEqual([first.id, second.id].sort())
+  })
+
+  it('serializes concurrent imports and stage updates for the same body', async () => {
+    const results = await Promise.all([
+      importWikiInboxMaterial(root, BASE),
+      importWikiInboxMaterial(root, BASE),
+      importWikiInboxMaterial(root, BASE),
+    ])
+    expect(results.filter(item => !item.duplicate)).toHaveLength(1)
+    expect(results.filter(item => item.duplicate)).toHaveLength(2)
+    expect(new Set(results.map(item => item.source_id)).size).toBe(1)
+    expect(new Set(results.map(item => item.id)).size).toBe(3)
+    expect(await readdir(join(root, 'Raw', 'sources'))).toHaveLength(1)
+    expect(await listWikiInboxItems(root)).toHaveLength(3)
+
+    const first = results[0]
+    if (first === undefined) throw new Error('expected a concurrent import result')
+    const stages = await Promise.all([
+      setWikiInboxStage(root, { id: first.id, stage: 'discussing' }),
+      setWikiInboxStage(root, { id: first.id, stage: 'received' }),
+      setWikiInboxStage(root, { id: first.id, stage: 'discussing' }),
+    ])
+    expect(stages.map(item => item.stage)).toEqual(['discussing', 'received', 'discussing'])
+    expect((await listWikiInboxItems(root)).find(item => item.id === first.id)?.stage).toBe('discussing')
+  })
+
+  it('deduplicates against an existing Raw source with the same asset hash', async () => {
+    const text = '迁入来源正文。'
+    const sourceId = `src_mig${fileSha256(text).slice('sha256:'.length, 'sha256:'.length + 24)}`
+    await writeRaw(root, 'Raw/sources/not-a-dir.txt', 'stray file')
+    await mkdir(join(root, 'Raw', 'sources', 'src_empty'), { recursive: true })
+    await writeRaw(root, 'Raw/sources/src_broken/source.yaml', 'schema_version: 1\nid: [broken')
+    await writeRaw(root, 'Raw/sources/src_aaa/source.yaml', stringifyYaml(manifestFor('src_aaa', '其他正文。')))
+    await writeRaw(root, `Raw/sources/${sourceId}/assets/original.txt`, text)
+    await writeRaw(root, `Raw/sources/${sourceId}/extracted/content.txt`, text)
+    await writeRaw(root, `Raw/sources/${sourceId}/source.yaml`, stringifyYaml(manifestFor(sourceId, text, {
+      origin: { kind: 'review_export' },
+      title: '已有迁入来源',
+    })))
+
+    const item = await importWikiInboxMaterial(root, { ...BASE, title: '收件箱重复', text })
+    expect(item.duplicate).toBe(true)
+    expect(item.source_id).toBe(sourceId)
+    expect(item.title).toBe('已有迁入来源')
+    expect(item.origin).toEqual({ kind: 'clip' })
+    expect(await readdir(join(root, 'Raw', 'sources'))).not.toContain(sourceIdFor(text))
+    const detail = await readWikiInboxItem(root, item.id)
+    expect(detail?.content).toBe(text)
+    expect(detail?.source.origin).toEqual({ kind: 'review_export' })
+  })
+
+  it('reuses an existing Raw source that declares no extracted text', async () => {
+    const text = '无抽取文本的已有来源。'
+    const sourceId = 'src_noextract'
+    const manifest = manifestFor(sourceId, text)
+    Reflect.deleteProperty(manifest, 'extracted_text')
+    await writeRaw(root, `Raw/sources/${sourceId}/assets/original.txt`, text)
+    await writeRaw(root, `Raw/sources/${sourceId}/source.yaml`, stringifyYaml(manifest))
+    const item = await importWikiInboxMaterial(root, { ...BASE, text })
+    expect(item.duplicate).toBe(true)
+    expect(item.source_id).toBe(sourceId)
+    expect((await readWikiInboxItem(root, item.id))?.content).toBe(text)
+  })
+
+  it('repairs missing Raw files and rejects tampered files on duplicate import', async () => {
+    const item = await importWikiInboxMaterial(root, BASE)
+    const assetPath = join(root, 'Raw', 'sources', item.source_id, 'assets', 'original.txt')
+    const extractedPath = join(root, 'Raw', 'sources', item.source_id, 'extracted', 'content.txt')
+    await rm(assetPath)
+    await rm(extractedPath)
+    const repaired = await importWikiInboxMaterial(root, { ...BASE, title: '再次导入' })
+    expect(repaired.duplicate).toBe(true)
+    expect(await readFile(assetPath, 'utf8')).toBe(BASE.text)
+    expect(await readFile(extractedPath, 'utf8')).toBe(BASE.text)
+    expect((await readWikiInboxItem(root, repaired.id))?.content).toBe(BASE.text)
+
+    await writeFile(assetPath, '篡改后的资产')
+    await expectInboxError(importWikiInboxMaterial(root, BASE), 'Raw 来源文件已存在且内容不同')
+    await writeFile(assetPath, BASE.text)
+    await writeFile(extractedPath, '篡改后的抽取文本')
+    await expectInboxError(importWikiInboxMaterial(root, BASE), '来源抽取文本与正文不一致')
+    expect(await listWikiInboxItems(root)).toHaveLength(2)
+  })
+
+  it('rejects a duplicate match whose non-raw extracted text is missing', async () => {
+    const text = '外部抽取来源正文。'
+    const sourceId = 'src_extract'
+    const manifest = manifestFor(sourceId, text, {
+      extracted_text: [{
+        path: `sources/${sourceId}/extracted/other.txt`,
+        extractor: 'custom-extractor',
+        extractor_version: '1',
+      }],
+    })
+    await writeRaw(root, `Raw/sources/${sourceId}/source.yaml`, stringifyYaml(manifest))
+    await expectInboxError(importWikiInboxMaterial(root, { ...BASE, text }), '来源抽取文本缺失')
+    expect(await listWikiInboxItems(root)).toEqual([])
   })
 
   it('accepts Markdown, text files and URL origins with media types', async () => {
@@ -289,6 +412,12 @@ describe('the material inbox', () => {
     }))
     await expectInboxError(importWikiInboxMaterial(root, BASE), 'Raw 来源已存在但与正文不一致')
 
+    await writeRaw(root, `${base}/source.yaml`, stringifyYaml({
+      ...validManifest,
+      files: [{ ...validManifest.files[0], bytes: Buffer.byteLength(BASE.text, 'utf8') + 1 }],
+    }))
+    await expectInboxError(importWikiInboxMaterial(root, BASE), 'Raw 来源已存在但与正文不一致')
+
     await rm(join(root, base), { recursive: true, force: true })
     await writeRaw(root, `${base}/assets/original.txt`, '不同内容')
     await expectInboxError(importWikiInboxMaterial(root, BASE), 'Raw 来源文件已存在且内容不同')
@@ -362,6 +491,10 @@ describe('the material inbox', () => {
       await expectInboxError(listWikiInboxItems(root), '收件箱记录')
     }
 
+    await writeFile(itemPath, JSON.stringify({ ...stored, source_id: 'src_OTHER' }))
+    await expectInboxError(listWikiInboxItems(root), '来源清单缺失：src_OTHER')
+    await writeFile(itemPath, JSON.stringify(stored))
+
     await writeFile(itemPath, JSON.stringify({
       ...stored,
       origin: { kind: 'file', supplied_name: 'a.txt' },
@@ -397,5 +530,15 @@ describe('the material inbox', () => {
       setWikiInboxStage(root, { id: 'not-an-id', stage: 'discussing' }),
       '收件箱条目 ID 无效',
     )
+  })
+
+  it('validates the source manifest before persisting a stage change', async () => {
+    const item = await importWikiInboxMaterial(root, BASE)
+    await rm(join(root, 'Raw', 'sources', item.source_id, 'source.yaml'))
+    await expectInboxError(setWikiInboxStage(root, { id: item.id, stage: 'discussing' }), '来源清单缺失')
+    const stored = JSON.parse(
+      await readFile(join(root, '.dsh-ip-wiki', 'inbox', `${item.id}.json`), 'utf8'),
+    ) as { readonly stage: string }
+    expect(stored.stage).toBe('received')
   })
 })
