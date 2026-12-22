@@ -41,6 +41,11 @@ interface LocaleLike {
   getLocale(): { readonly locale?: string }
 }
 
+/** Minimal slice of DSH's Client workspace service needed to show a session. */
+interface UiWorkspaceLike {
+  openSession(target: string): void
+}
+
 /** The browser's `fetch`, narrowed to what the API module uses. */
 const browserFetcher: Fetcher = (url, init) => fetch(url, init)
 
@@ -59,6 +64,12 @@ export function apply(ctx: Context): void {
     return reported === undefined || reported === '' ? 'zh' : reported
   }
   const api = createHostApi(browserFetcher)
+  const openSession = (sessionId: string): boolean => {
+    const uiWorkspace = ctx.get('uiWorkspace') as UiWorkspaceLike | undefined
+    if (uiWorkspace === undefined) return false
+    uiWorkspace.openSession(sessionId)
+    return true
+  }
   ctx.effect(
     () => locale.register(NAMESPACE, { zh, en }),
     'dsh-ip-wiki: dictionaries',
@@ -67,7 +78,7 @@ export function apply(ctx: Context): void {
     name: 'main',
     key: PANEL_ID,
     locale: NAMESPACE,
-    inject: (): LibraryPanelProps => ({ api, localeId: active() }),
+    inject: (): LibraryPanelProps => ({ api, localeId: active(), openSession }),
   }, LibraryPanel)), 'dsh-ip-wiki: panel')
   ctx.effect(() => slots.inject('sidebar.panellist', () => slots.register({
     name: 'sidebar.panellist',

@@ -35,6 +35,8 @@ import { asTier, readLintReport, type LintTier } from './host/lint'
 import { ipWikiTools, type ToolRegistryLike } from './host/tools'
 import { ipWikiV1Tools } from './host/wiki-tools'
 import * as wikiInbox from './host/wiki-inbox'
+import { createInboxDiscussionService, type InboxSessionControllerLike } from './host/wiki-inbox-discussion'
+import { createInboxNeighborService } from './host/wiki-inbox-neighbors'
 import * as wikiMigration from './host/wiki-migration'
 import * as wikiRead from './host/wiki-read'
 import * as wikiStore from './host/wiki-store'
@@ -110,6 +112,7 @@ export {
   MAX_INBOX_MATERIAL_BYTES,
   WikiInboxError,
   importWikiInboxMaterial,
+  listRawSourceTexts,
   listWikiInboxItems,
   readWikiInboxItem,
   removeWikiInboxItem,
@@ -120,7 +123,29 @@ export {
   type WikiInboxRemoveRequest,
   type WikiInboxRemoveResult,
   type WikiInboxStageRequest,
+  type WikiRawSourceText,
 } from './host/wiki-inbox'
+export {
+  INBOX_NEAR_DUPLICATE_COSINE,
+  INBOX_NEAR_DUPLICATE_LIMIT,
+  createInboxNeighborService,
+  type InboxNeighborDeps,
+  type InboxNeighborService,
+  type WikiInboxNeighbor,
+  type WikiInboxNeighbors,
+} from './host/wiki-inbox-neighbors'
+export {
+  INBOX_DISCUSSION_PROMPT_CHARS,
+  createInboxDiscussionService,
+  inboxDiscussionPrompt,
+  type InboxDiscussionDeps,
+  type InboxDiscussionService,
+  type InboxSessionControllerLike,
+  type InboxSessionCreateRequest,
+  type InboxSessionPromptPart,
+  type InboxSessionPromptRequest,
+  type WikiInboxDiscussion,
+} from './host/wiki-inbox-discussion'
 export {
   WikiMigrationError,
   decideLegacyMigrationEntry,
@@ -233,11 +258,19 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (webServer === undefined) throw new Error(missingService('webServer'))
   if (systemPrompt === undefined) throw new Error(missingService('systemPrompt'))
   if (tools === undefined) throw new Error(missingService('tools'))
+  const embeddingPlan = resolveEmbeddingPlan(config.embedding)
   const search = createSearchService({
     libraryRoot: root,
-    plan: resolveEmbeddingPlan(config.embedding),
+    plan: embeddingPlan,
     fetchImpl: globalThis.fetch,
     minScore: config.minScore,
+  })
+  const inboxNeighbors = createInboxNeighborService({
+    plan: embeddingPlan,
+    fetchImpl: globalThis.fetch,
+  })
+  const inboxDiscussion = createInboxDiscussionService({
+    sessionController: () => ctx.get('sessionController') as InboxSessionControllerLike | undefined,
   })
   // Warm the vector cache while nothing is waiting on it. The whole corpus takes about
   // 110 s to embed, so a start that leaves it to the first search makes that search
@@ -286,6 +319,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           reopenMigration: (request) => wikiMigration.reopenLegacyMigrationEntry(root, request),
           inbox: () => wikiInbox.listWikiInboxItems(root),
           inboxItem: (id) => wikiInbox.readWikiInboxItem(root, id),
+          inboxNeighbors: (id) => inboxNeighbors.check(root, id),
+          discussInbox: (id) => inboxDiscussion.start(root, id),
           importInbox: (request) => wikiInbox.importWikiInboxMaterial(root, request),
           setInboxStage: (request) => wikiInbox.setWikiInboxStage(root, request),
           removeInbox: (request) => wikiInbox.removeWikiInboxItem(root, request),

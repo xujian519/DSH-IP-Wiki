@@ -102,6 +102,14 @@ export interface WikiInboxRemoveResult {
   readonly source_id: string
 }
 
+/** One Raw source readable as UTF-8 text for similarity checks. */
+export interface WikiRawSourceText {
+  readonly source_id: string
+  readonly title: string
+  readonly sha256: string
+  readonly text: string
+}
+
 /** The durable runtime record written under `.dsh-ip-wiki/inbox/`. */
 interface StoredInboxItem {
   readonly schema_version: 1
@@ -387,6 +395,41 @@ async function findRawSourceByContent(
     if (asset.sha256 === contentSha && asset.bytes === bytes) return manifest
   }
   return undefined
+}
+
+/**
+ * List Raw sources whose first asset can be read as UTF-8 text for similarity
+ * comparison. A source with a corrupt manifest, a missing or mismatched asset,
+ * a binary body or an asset above the inbox material limit is skipped instead
+ * of failing the scan.
+ * @param root - library root.
+ * @returns the readable source texts, in source id order.
+ */
+export async function listRawSourceTexts(root: string): Promise<WikiRawSourceText[]> {
+  const sources: WikiRawSourceText[] = []
+  for (const name of await rawSourceNames(root)) {
+    const manifestBytes = await readOptional(inside(root, 'Raw', 'sources', name, 'source.yaml'))
+    if (manifestBytes === undefined) continue
+    let manifest: SourceManifestRecord
+    try {
+      manifest = parseSourceManifestBytes(manifestBytes, name)
+    } catch {
+      continue
+    }
+    const asset = manifestAsset(manifest)
+    if (asset.bytes > MAX_INBOX_MATERIAL_BYTES) continue
+    const bytes = await readOptional(inside(root, 'Raw', ...asset.path.split('/')))
+    if (bytes === undefined) continue
+    if (bytes.byteLength !== asset.bytes || fileSha256(bytes) !== asset.sha256) continue
+    if (bytes.includes(0)) continue
+    sources.push({
+      source_id: manifest.id,
+      title: manifest.title,
+      sha256: asset.sha256,
+      text: bytes.toString('utf8'),
+    })
+  }
+  return sources
 }
 
 async function ensureDuplicateFiles(root: string, manifest: SourceManifestRecord, text: string): Promise<void> {

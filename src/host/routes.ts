@@ -21,8 +21,10 @@ import {
   GUARD_HEADER,
   ROUTE_PREFIX,
   WIKI_DOCUMENT_PATH,
+  WIKI_INBOX_DISCUSS_PATH,
   WIKI_INBOX_ITEM_PATH,
   WIKI_INBOX_MATERIAL_PATH,
+  WIKI_INBOX_NEIGHBORS_PATH,
   WIKI_INBOX_PATH,
   WIKI_INBOX_REMOVE_PATH,
   WIKI_INBOX_STAGE_PATH,
@@ -90,6 +92,8 @@ import {
   type WikiInboxRemoveResult,
   type WikiInboxStageRequest,
 } from './wiki-inbox'
+import type { WikiInboxDiscussion } from './wiki-inbox-discussion'
+import type { WikiInboxNeighbors } from './wiki-inbox-neighbors'
 import { WikiStoreValidationError } from './wiki-store'
 import type {
   BatchCommitResult,
@@ -176,6 +180,10 @@ export interface WikiRouteDeps {
   inbox(): Promise<InboxItem[]>
   /** One material inbox item with its Raw source and original text, or `undefined` when absent. */
   inboxItem(id: string): Promise<WikiInboxDetail | undefined>
+  /** Semantic near-duplicate Raw sources for one inbox item, or `undefined` when the item is absent. */
+  inboxNeighbors(id: string): Promise<WikiInboxNeighbors | undefined>
+  /** Start a DSH discussion session for one inbox item, or `undefined` when the item is absent. */
+  discussInbox(id: string): Promise<WikiInboxDiscussion | undefined>
   /** Import one material into Raw and append its inbox item. */
   importInbox(request: WikiInboxMaterialRequest): Promise<InboxItem>
   /** Move one inbox item between processing stages. */
@@ -570,7 +578,7 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
         return
       }
     }
-    if (route === WIKI_INBOX_PATH || route === WIKI_INBOX_ITEM_PATH) {
+    if (route === WIKI_INBOX_PATH || route === WIKI_INBOX_ITEM_PATH || route === WIKI_INBOX_NEIGHBORS_PATH) {
       if (!requireMethod(req, res, 'GET')) return
       try {
         if (route === WIKI_INBOX_PATH) {
@@ -578,6 +586,15 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
           return
         }
         const id = url.searchParams.get(WIKI_QUERY.id) ?? ''
+        if (route === WIKI_INBOX_NEIGHBORS_PATH) {
+          const neighbors = await deps.wiki.inboxNeighbors(id)
+          if (neighbors === undefined) {
+            sendJson(res, 404, { error: `no inbox item ${id}` })
+            return
+          }
+          sendJson(res, 200, neighbors)
+          return
+        }
         const detail = await deps.wiki.inboxItem(id)
         if (detail === undefined) {
           sendJson(res, 404, { error: `no inbox item ${id}` })
@@ -663,6 +680,27 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
           return
         }
         sendJson(res, 200, removed)
+        return
+      } catch (cause) {
+        sendWikiError(res, cause)
+        return
+      }
+    }
+    if (route === WIKI_INBOX_DISCUSS_PATH) {
+      if (!requireMethod(req, res, 'POST')) return
+      try {
+        const body = await readBody(req)
+        const id = idOf(body)
+        if (id === undefined) {
+          sendJson(res, 400, { error: 'id is required' })
+          return
+        }
+        const discussion = await deps.wiki.discussInbox(id)
+        if (discussion === undefined) {
+          sendJson(res, 404, { error: `no inbox item ${id}` })
+          return
+        }
+        sendJson(res, 200, discussion)
         return
       } catch (cause) {
         sendWikiError(res, cause)

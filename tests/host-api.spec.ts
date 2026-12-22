@@ -7,6 +7,7 @@ import {
   GUARD_HEADER,
   INDEX_REBUILD_URL,
   ROUTE_PREFIX,
+  WIKI_INBOX_DISCUSS_URL,
   WIKI_INBOX_MATERIAL_URL,
   WIKI_INBOX_REMOVE_URL,
   WIKI_INBOX_STAGE_URL,
@@ -32,6 +33,7 @@ import {
   searchUrl,
   wikiDocumentUrl,
   wikiInboxItemUrl,
+  wikiInboxNeighborsUrl,
   wikiMigrationArchiveUrl,
   wikiMigrationEntryUrl,
   wikiPagesUrl,
@@ -693,6 +695,12 @@ describe('createHostApi', () => {
       }],
     }
     const detail = { item: inbox, source, content: '判决正文' }
+    const neighbors = {
+      available: true,
+      reason: '',
+      threshold: 0.9,
+      candidates: [{ source_id: 'src_mig1', title: '相似来源', score: 0.95, inbox_item_ids: [inbox.id] }],
+    }
     const request = {
       title: '判决',
       source_type: 'judgment' as const,
@@ -703,35 +711,52 @@ describe('createHostApi', () => {
     const stub = stubFetcher({
       [WIKI_INBOX_URL]: { ok: true, status: 200, body: { items: [inbox] } },
       [wikiInboxItemUrl(inbox.id)]: { ok: true, status: 200, body: detail },
+      [wikiInboxNeighborsUrl(inbox.id)]: { ok: true, status: 200, body: neighbors },
       [WIKI_INBOX_MATERIAL_URL]: { ok: true, status: 200, body: inbox },
       [WIKI_INBOX_STAGE_URL]: { ok: true, status: 200, body: { ...inbox, stage: 'discussing' } },
+      [WIKI_INBOX_DISCUSS_URL]: { ok: true, status: 200, body: { item: { ...inbox, stage: 'discussing' }, session_id: 'sess-1' } },
       [WIKI_INBOX_REMOVE_URL]: { ok: true, status: 200, body: { id: inbox.id, source_id: inbox.source_id } },
     })
     const api = createHostApi(stub.fetcher)
     await expect(api.fetchWikiInbox()).resolves.toEqual([inbox])
     await expect(api.fetchWikiInboxItem(inbox.id)).resolves.toEqual(detail)
+    await expect(api.fetchWikiInboxNeighbors(inbox.id)).resolves.toEqual(neighbors)
     await expect(api.addWikiInboxMaterial(request)).resolves.toEqual(inbox)
     await expect(api.setWikiInboxStage(inbox.id, 'discussing')).resolves.toEqual({ ...inbox, stage: 'discussing' })
+    await expect(api.startWikiInboxDiscussion(inbox.id))
+      .resolves.toEqual({ item: { ...inbox, stage: 'discussing' }, session_id: 'sess-1' })
     await expect(api.removeWikiInboxItem(inbox.id))
       .resolves.toEqual({ id: inbox.id, source_id: inbox.source_id })
     expect(stub.calls.map(call => call.url)).toEqual([
       WIKI_INBOX_URL,
       wikiInboxItemUrl(inbox.id),
+      wikiInboxNeighborsUrl(inbox.id),
       WIKI_INBOX_MATERIAL_URL,
       WIKI_INBOX_STAGE_URL,
+      WIKI_INBOX_DISCUSS_URL,
       WIKI_INBOX_REMOVE_URL,
     ])
     expect(stub.requests[2]).toEqual({
+      url: wikiInboxNeighborsUrl(inbox.id),
+      method: undefined,
+      body: undefined,
+    })
+    expect(stub.requests[3]).toEqual({
       url: WIKI_INBOX_MATERIAL_URL,
       method: 'POST',
       body: JSON.stringify(request),
     })
-    expect(stub.requests[3]).toEqual({
+    expect(stub.requests[4]).toEqual({
       url: WIKI_INBOX_STAGE_URL,
       method: 'POST',
       body: JSON.stringify({ id: inbox.id, stage: 'discussing' }),
     })
-    expect(stub.requests[4]).toEqual({
+    expect(stub.requests[5]).toEqual({
+      url: WIKI_INBOX_DISCUSS_URL,
+      method: 'POST',
+      body: JSON.stringify({ id: inbox.id }),
+    })
+    expect(stub.requests[6]).toEqual({
       url: WIKI_INBOX_REMOVE_URL,
       method: 'POST',
       body: JSON.stringify({ id: inbox.id }),

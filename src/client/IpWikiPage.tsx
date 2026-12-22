@@ -47,6 +47,8 @@ export interface LibraryPanelProps {
   readonly api: HostApi
   /** Active locale id, from the Client locale service. */
   readonly localeId: string
+  /** Open a newly started DSH discussion session when the Client provides the workspace service. */
+  readonly openSession?: (sessionId: string) => boolean
 }
 
 /** What the reader pane is showing. */
@@ -1511,6 +1513,7 @@ export function LibraryPanel(props: LibraryPanelProps): ReactNode {
             api={props.api}
             localeId={props.localeId}
             onShowCards={() => { setMode('cards') }}
+            {...(props.openSession === undefined ? {} : { openSession: props.openSession })}
           />
         </div>
       ) : null}

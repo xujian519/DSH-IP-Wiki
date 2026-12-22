@@ -27,8 +27,10 @@ import {
   parseModelSnapshot,
   parseWikiDocumentDetail,
   parseWikiInboxDetail,
+  parseWikiInboxDiscussion,
   parseWikiInboxItem,
   parseWikiInboxItems,
+  parseWikiInboxNeighbors,
   parseWikiInboxRemoveResult,
   parseWikiPages,
   parseWikiProposal,
@@ -1268,5 +1270,55 @@ describe('parseWikiInbox payloads', () => {
       .toThrow(/source manifest\[0\].*id is missing/u)
     expect(() => parseWikiInboxRemoveResult('nope')).toThrow(/wiki inbox remove is not an object/u)
     expect(() => parseWikiInboxRemoveResult({ id: INBOX.id })).toThrow(/wiki inbox remove source_id is missing/u)
+  })
+
+  it('reads semantic near-duplicate check payloads', () => {
+    const NEIGHBORS = {
+      available: true,
+      reason: '',
+      threshold: 0.9,
+      candidates: [{
+        source_id: 'src_inb0123456789abcdef0123456789abcdef',
+        title: '相似来源',
+        score: 0.95,
+        inbox_item_ids: [INBOX.id],
+      }],
+    }
+    expect(parseWikiInboxNeighbors(NEIGHBORS)).toEqual(NEIGHBORS)
+    expect(parseWikiInboxNeighbors({ available: false, reason: '未配置', threshold: 0.9 })).toEqual({
+      available: false,
+      reason: '未配置',
+      threshold: 0.9,
+      candidates: [],
+    })
+    expect(() => parseWikiInboxNeighbors('nope')).toThrow(/wiki inbox neighbors is not an object/u)
+    expect(() => parseWikiInboxNeighbors({ reason: '', threshold: 0.9 }))
+      .toThrow(/wiki inbox neighbors available is missing/u)
+    expect(() => parseWikiInboxNeighbors({ available: true, reason: '', threshold: 'wide' }))
+      .toThrow(/wiki inbox neighbors threshold is missing/u)
+    expect(() => parseWikiInboxNeighbors({ available: true, reason: '', threshold: 0.9, candidates: [{}] }))
+      .toThrow(/wiki inbox neighbors\[0\] source_id is missing/u)
+    expect(() => parseWikiInboxNeighbors({
+      available: true,
+      reason: '',
+      threshold: 0.9,
+      candidates: [{ ...NEIGHBORS.candidates[0], score: 'high' }],
+    })).toThrow(/wiki inbox neighbors\[0\] score is missing/u)
+    expect(() => parseWikiInboxNeighbors({
+      available: true,
+      reason: '',
+      threshold: 0.9,
+      candidates: [{ ...NEIGHBORS.candidates[0], inbox_item_ids: [''] }],
+    })).toThrow(/wiki inbox neighbors\[0\] inbox_item_ids\[0\] is missing/u)
+  })
+
+  it('reads a started discussion payload and names malformed segments', () => {
+    expect(parseWikiInboxDiscussion({ item: INBOX, session_id: 'sess-1' }))
+      .toEqual({ item: INBOX, session_id: 'sess-1' })
+    expect(() => parseWikiInboxDiscussion('nope')).toThrow(/wiki inbox discussion is not an object/u)
+    expect(() => parseWikiInboxDiscussion({ item: INBOX }))
+      .toThrow(/wiki inbox discussion session_id is missing/u)
+    expect(() => parseWikiInboxDiscussion({ item: {}, session_id: 'sess-1' }))
+      .toThrow(/wiki inbox discussion item id is missing/u)
   })
 })

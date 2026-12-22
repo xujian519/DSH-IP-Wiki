@@ -38,6 +38,7 @@ import type {
   LegacyMigrationFlag,
 } from '../src/host/legacy-migration'
 import type { InboxItem, WikiInboxDetail, WikiInboxRemoveResult } from '../src/host/wiki-inbox'
+import type { WikiInboxNeighbors } from '../src/host/wiki-inbox-neighbors'
 import type {
   LegacyMigrationArchiveBrowseRow,
   LegacyMigrationArchivePage,
@@ -767,11 +768,13 @@ interface StubOptions {
   readonly pendingInboxItem?: boolean
   readonly failInboxAdd?: string
   readonly pendingInboxAdd?: boolean
-  readonly failInboxStage?: string
-  readonly failInboxStageOn?: string
-  readonly pendingInboxStage?: boolean
+  readonly failInboxDiscuss?: string
+  readonly failInboxDiscussOn?: string
   readonly failInboxRemove?: string
   readonly pendingInboxRemove?: boolean
+  readonly inboxNeighbors?: Readonly<Record<string, WikiInboxNeighbors>>
+  readonly failInboxNeighbors?: string
+  readonly pendingInboxNeighbors?: boolean
   readonly tags?: readonly WikiTagSummary[]
   readonly proposals?: readonly WikiProposal[]
   readonly rows?: readonly WikiListRow[]
@@ -827,7 +830,8 @@ function oldApi(calls: string[]): Omit<HostApi,
   | 'fetchWikiTags' | 'fetchWikiTagCenter' | 'createWikiTagMerge' | 'createWikiTagUpdate' | 'createWikiTagUnmerge'
   | 'fetchWikiPages' | 'fetchWikiSearch' | 'fetchWikiDocument'
   | 'fetchWikiMigration' | 'fetchWikiMigrationEntry' | 'fetchWikiMigrationArchive' | 'decideWikiMigration' | 'reopenWikiMigration'
-  | 'fetchWikiInbox' | 'fetchWikiInboxItem' | 'addWikiInboxMaterial' | 'setWikiInboxStage' | 'removeWikiInboxItem'> {
+  | 'fetchWikiInbox' | 'fetchWikiInboxItem' | 'fetchWikiInboxNeighbors' | 'addWikiInboxMaterial' | 'setWikiInboxStage'
+  | 'startWikiInboxDiscussion' | 'removeWikiInboxItem'> {
   return {
     async fetchTree() {
       calls.push('tree')
@@ -1189,6 +1193,14 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
       if (found === undefined) throw new Error(`no inbox item ${id}`)
       return inboxDetail(found, inboxTexts.get(id) ?? '原始判决正文。')
     },
+    async fetchWikiInboxNeighbors(id) {
+      calls.push(`inbox-neighbors:${id}`)
+      if (options.pendingInboxNeighbors === true) return new Promise<WikiInboxNeighbors>(() => {})
+      if (options.failInboxNeighbors !== undefined) throw new Error(options.failInboxNeighbors)
+      const found = options.inboxNeighbors?.[id]
+      if (found === undefined) throw new Error(`no inbox neighbors ${id}`)
+      return found
+    },
     async addWikiInboxMaterial(request) {
       calls.push(`inbox-add:${request.origin.kind}:${request.title}`)
       if (options.pendingInboxAdd === true) return new Promise<InboxItem>(() => {})
@@ -1207,15 +1219,22 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
     },
     async setWikiInboxStage(id, stage) {
       calls.push(`inbox-stage:${id}:${stage}`)
-      if (options.pendingInboxStage === true) return new Promise<InboxItem>(() => {})
-      if (options.failInboxStage !== undefined && (options.failInboxStageOn === undefined || options.failInboxStageOn === id)) {
-        throw new Error(options.failInboxStage)
-      }
       const index = inboxItems.findIndex(item => item.id === id)
       const base = index === -1 ? inboxItem({ id }) : (inboxItems[index] as InboxItem)
       const updated = { ...base, stage }
       if (index !== -1) inboxItems[index] = updated
       return updated
+    },
+    async startWikiInboxDiscussion(id) {
+      calls.push(`inbox-discuss:${id}`)
+      if (options.failInboxDiscuss !== undefined && (options.failInboxDiscussOn === undefined || options.failInboxDiscussOn === id)) {
+        throw new Error(options.failInboxDiscuss)
+      }
+      const index = inboxItems.findIndex(item => item.id === id)
+      if (index === -1) throw new Error(`no inbox item ${id}`)
+      const updated = { ...(inboxItems[index] as InboxItem), stage: 'discussing' as const }
+      inboxItems[index] = updated
+      return { item: updated, session_id: `session-${id}` }
     },
     async removeWikiInboxItem(id) {
       calls.push(`inbox-remove:${id}`)
@@ -1230,9 +1249,20 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
   }
 }
 
-async function mountWiki(options: StubOptions = {}, localeId = 'zh-CN'): Promise<{ readonly view: Mounted; readonly api: StubApi }> {
+async function mountWiki(
+  options: StubOptions = {},
+  localeId = 'zh-CN',
+  openSession?: (sessionId: string) => boolean,
+): Promise<{ readonly view: Mounted; readonly api: StubApi }> {
   const api = stubWikiApi(options)
-  const view = await mount(<WikiLibraryPanel api={api} localeId={localeId} onShowCards={() => {}} />)
+  const view = await mount(
+    <WikiLibraryPanel
+      api={api}
+      localeId={localeId}
+      onShowCards={() => {}}
+      {...(openSession === undefined ? {} : { openSession })}
+    />,
+  )
   await view.flush()
   return { view, api }
 }
@@ -3039,8 +3069,9 @@ describe('the material inbox view', () => {
     expect(view.text()).toContain(clip.source_id)
     await view.click(buttonWithText(view, '开始整理'))
     await view.flush()
-    expect(api.calls).toContain(`inbox-stage:${clip.id}:discussing`)
-    expect(view.text()).toContain('已标记为整理中。请在 DSH 会话里讨论这份材料，再生成待确认提案。')
+    expect(api.calls).toContain(`inbox-discuss:${clip.id}`)
+    expect(view.text()).toContain(`已创建讨论会话（session-${clip.id}）`)
+    expect(view.text()).toContain('已进入 DSH 讨论会话。讨论后由智能体生成待确认提案，再回到这里确认。')
     expect(view.all('.iw-chip-ok')).toHaveLength(1)
     await view.click(buttonWithText(view, '知道了'))
     expect(view.all('.iw-chip-ok')).toHaveLength(0)
@@ -3069,7 +3100,7 @@ describe('the material inbox view', () => {
     expect(detailPending.view.text()).toContain('正在读取…')
     await detailPending.view.unmount()
 
-    const stageFailing = await mountWiki({ inboxItems: [clip], failInboxStage: '整理失败' })
+    const stageFailing = await mountWiki({ inboxItems: [clip], failInboxDiscuss: '整理失败' })
     await stageFailing.view.click(inboxButton(stageFailing.view))
     await stageFailing.view.flush()
     await stageFailing.view.click(defined(stageFailing.view.all('button.iw-wiki-inbox-item')[0]))
@@ -3078,6 +3109,30 @@ describe('the material inbox view', () => {
     await stageFailing.view.flush()
     expect(stageFailing.view.text()).toContain('整理失败')
     await stageFailing.view.unmount()
+  })
+
+  it('opens the started discussion session through the injected callback', async () => {
+    const clip = inboxItem({ id: 'inb_aaaa0000000000000000000000000001', title: '候选材料', stage: 'received' })
+    const opened: string[] = []
+    const { view, api } = await mountWiki(
+      { inboxItems: [clip] },
+      'zh-CN',
+      (sessionId) => {
+        opened.push(sessionId)
+        return true
+      },
+    )
+    await view.click(inboxButton(view))
+    await view.flush()
+    await view.click(defined(view.all('button.iw-wiki-inbox-item')[0]))
+    await view.flush()
+    await view.click(buttonWithText(view, '开始整理'))
+    await view.flush()
+    expect(api.calls).toContain(`inbox-discuss:${clip.id}`)
+    expect(opened).toEqual([`session-${clip.id}`])
+    expect(view.text()).toContain('已创建讨论会话')
+    expect(view.text()).not.toContain(`已创建讨论会话（session-${clip.id}）`)
+    await view.unmount()
   })
 
   it('removes an inbox record after confirmation and reports removal failures', async () => {
@@ -3149,14 +3204,35 @@ describe('the material inbox view', () => {
     await view.click(defined(boxes()[1]))
     await view.click(buttonWithText(view, '开始整理所选（2）'))
     await view.flush()
-    expect(api.calls.filter(call => call.startsWith('inbox-stage:'))).toEqual([
-      `inbox-stage:${first.id}:discussing`,
-      `inbox-stage:${second.id}:discussing`,
+    expect(api.calls.filter(call => call.startsWith('inbox-discuss:'))).toEqual([
+      `inbox-discuss:${first.id}`,
+      `inbox-discuss:${second.id}`,
     ])
-    expect(view.text()).toContain('已将所选材料标为整理中')
+    expect(view.text()).toContain(`已为所选材料创建讨论会话（session-${second.id}）`)
     expect(view.text()).not.toContain('开始整理所选')
     expect(boxes().every(box => !box.checked && box.disabled)).toBe(true)
     await view.unmount()
+
+    const opened: string[] = []
+    const linked = await mountWiki(
+      { inboxItems: [first, second, third] },
+      'zh-CN',
+      (sessionId) => {
+        opened.push(sessionId)
+        return true
+      },
+    )
+    await linked.view.click(inboxButton(linked.view))
+    await linked.view.flush()
+    const linkedBoxes = (): HTMLInputElement[] => linked.view.all('input[type="checkbox"]') as HTMLInputElement[]
+    await linked.view.click(defined(linkedBoxes()[0]))
+    await linked.view.click(defined(linkedBoxes()[1]))
+    await linked.view.click(buttonWithText(linked.view, '开始整理所选（2）'))
+    await linked.view.flush()
+    expect(opened).toEqual([`session-${second.id}`])
+    expect(linked.view.text()).toContain('已为所选材料创建讨论会话')
+    expect(linked.view.text()).not.toContain(`已为所选材料创建讨论会话（session-${second.id}）`)
+    await linked.view.unmount()
 
     const fourth = inboxItem({
       id: 'inb_44440000000000000000000000000000',
@@ -3165,8 +3241,8 @@ describe('the material inbox view', () => {
     })
     const partial = await mountWiki({
       inboxItems: [first, second, fourth],
-      failInboxStage: '第二份整理失败',
-      failInboxStageOn: second.id,
+      failInboxDiscuss: '第二份整理失败',
+      failInboxDiscussOn: second.id,
     })
     await partial.view.click(inboxButton(partial.view))
     await partial.view.flush()
@@ -3177,9 +3253,9 @@ describe('the material inbox view', () => {
     await partial.view.click(buttonWithText(partial.view, '开始整理所选（3）'))
     await partial.view.flush()
     expect(partial.view.text()).toContain('第二份整理失败')
-    expect(partial.api.calls.filter(call => call.startsWith('inbox-stage:'))).toEqual([
-      `inbox-stage:${first.id}:discussing`,
-      `inbox-stage:${second.id}:discussing`,
+    expect(partial.api.calls.filter(call => call.startsWith('inbox-discuss:'))).toEqual([
+      `inbox-discuss:${first.id}`,
+      `inbox-discuss:${second.id}`,
     ])
     expect(partial.view.text()).toContain('开始整理所选（2）')
     expect(partialBoxes()[0]?.disabled).toBe(true)
@@ -3297,5 +3373,82 @@ describe('the material inbox view', () => {
     expect(fileFailing.view.text()).not.toContain('读取文件失败')
     expect(fileFailing.view.text()).toContain('good.txt')
     await fileFailing.view.unmount()
+  })
+
+  it('checks semantic near duplicates from the inbox detail and jumps to a matching material', async () => {
+    const first = inboxItem({ id: 'inb_aaaa0000000000000000000000000000', title: '材料一', source_id: 'src_inbaaaa' })
+    const second = inboxItem({ id: 'inb_bbbb0000000000000000000000000000', title: '材料二', source_id: 'src_inbbbbb' })
+    const neighbors: WikiInboxNeighbors = {
+      available: true,
+      reason: '',
+      threshold: 0.9,
+      candidates: [
+        { source_id: second.source_id, title: second.title, score: 0.95, inbox_item_ids: [second.id] },
+        { source_id: 'src_mig1', title: '迁移来源', score: 0.901, inbox_item_ids: [] },
+      ],
+    }
+    const { view, api } = await mountWiki({
+      inboxItems: [first, second],
+      inboxNeighbors: { [first.id]: neighbors },
+    })
+    await view.click(inboxButton(view))
+    await view.flush()
+    await view.click(defined(view.all('button.iw-wiki-inbox-item')[0]))
+    await view.flush()
+    expect(view.text()).not.toContain('近似重复来源')
+    await view.click(buttonWithText(view, '检查近似重复'))
+    await view.flush()
+    expect(api.calls).toContain(`inbox-neighbors:${first.id}`)
+    expect(view.text()).toContain('近似重复来源（2）')
+    expect(view.text()).toContain('0.950')
+    expect(view.text()).toContain('0.901')
+    expect(view.text()).toContain('迁移来源')
+    await view.click(buttonWithText(view, '查看对应材料'))
+    await view.flush()
+    expect(api.calls).toContain(`inbox-item:${second.id}`)
+    expect(view.text()).not.toContain('近似重复来源')
+    await view.unmount()
+  })
+
+  it('shows semantic check pending, unavailable, empty and error states', async () => {
+    const item = inboxItem({ id: 'inb_aaaa0000000000000000000000000000', title: '材料一' })
+    const open = async (options: StubOptions) => {
+      const mounted = await mountWiki({ inboxItems: [item], ...options })
+      await mounted.view.click(inboxButton(mounted.view))
+      await mounted.view.flush()
+      await mounted.view.click(defined(mounted.view.all('button.iw-wiki-inbox-item')[0]))
+      await mounted.view.flush()
+      return mounted
+    }
+
+    const pending = await open({ pendingInboxNeighbors: true })
+    await pending.view.click(buttonWithText(pending.view, '检查近似重复'))
+    await pending.view.flush()
+    expect(pending.view.text()).toContain('检查中…')
+    await pending.view.unmount()
+
+    const unavailable = await open({
+      inboxNeighbors: {
+        [item.id]: { available: false, reason: '未配置 embedding（config.embedding 缺失）', threshold: 0.9, candidates: [] },
+      },
+    })
+    await unavailable.view.click(buttonWithText(unavailable.view, '检查近似重复'))
+    await unavailable.view.flush()
+    expect(unavailable.view.text()).toContain('语义检查不可用：未配置 embedding（config.embedding 缺失）')
+    await unavailable.view.unmount()
+
+    const empty = await open({
+      inboxNeighbors: { [item.id]: { available: true, reason: '', threshold: 0.9, candidates: [] } },
+    })
+    await empty.view.click(buttonWithText(empty.view, '检查近似重复'))
+    await empty.view.flush()
+    expect(empty.view.text()).toContain('未发现达到阈值的近似重复来源（≥ 0.90）')
+    await empty.view.unmount()
+
+    const failing = await open({ failInboxNeighbors: '近似重复读取失败' })
+    await failing.view.click(buttonWithText(failing.view, '检查近似重复'))
+    await failing.view.flush()
+    expect(failing.view.text()).toContain('近似重复读取失败')
+    await failing.view.unmount()
   })
 })

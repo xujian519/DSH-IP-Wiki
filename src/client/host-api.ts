@@ -35,6 +35,8 @@ import type {
   WikiInboxMaterialRequest,
   WikiInboxRemoveResult,
 } from '../host/wiki-inbox'
+import type { WikiInboxDiscussion } from '../host/wiki-inbox-discussion'
+import type { WikiInboxNeighbors } from '../host/wiki-inbox-neighbors'
 import type {
   LegacyMigrationArchivePage,
   LegacyMigrationArchiveStream,
@@ -63,6 +65,7 @@ import {
   SEARCH_STATUS_URL,
   STATUS_URL,
   TREE_URL,
+  WIKI_INBOX_DISCUSS_URL,
   WIKI_INBOX_MATERIAL_URL,
   WIKI_INBOX_REMOVE_URL,
   WIKI_INBOX_STAGE_URL,
@@ -87,6 +90,7 @@ import {
   searchUrl,
   wikiDocumentUrl,
   wikiInboxItemUrl,
+  wikiInboxNeighborsUrl,
   wikiMigrationArchiveUrl,
   wikiMigrationEntryUrl,
   wikiPagesUrl,
@@ -117,8 +121,10 @@ import {
   parseStatus,
   parseWikiDocumentDetail,
   parseWikiInboxDetail,
+  parseWikiInboxDiscussion,
   parseWikiInboxItem,
   parseWikiInboxItems,
+  parseWikiInboxNeighbors,
   parseWikiInboxRemoveResult,
   parseWikiPages,
   parseWikiProposal,
@@ -312,6 +318,12 @@ export interface HostApi {
    */
   fetchWikiInboxItem(id: string): Promise<WikiInboxDetail>
   /**
+   * Check one inbox item against the other Raw sources for semantic near duplicates.
+   * @param id - the inbox item id.
+   * @returns availability, threshold and matched sources.
+   */
+  fetchWikiInboxNeighbors(id: string): Promise<WikiInboxNeighbors>
+  /**
    * Import one text or Markdown material into Raw and append its inbox item.
    * @param request - material metadata, text and origin.
    * @returns the new inbox item.
@@ -324,6 +336,12 @@ export interface HostApi {
    * @returns the updated item.
    */
   setWikiInboxStage(id: string, stage: InboxStage): Promise<InboxItem>
+  /**
+   * Start a DSH discussion session for one inbox item and mark it `discussing`.
+   * @param id - the inbox item id.
+   * @returns the updated item and the new session id.
+   */
+  startWikiInboxDiscussion(id: string): Promise<WikiInboxDiscussion>
   /**
    * Remove one inbox runtime record while keeping its Raw source.
    * @param id - the inbox item id.
@@ -497,11 +515,17 @@ export function createHostApi(fetcher: Fetcher): HostApi {
     async fetchWikiInboxItem(id) {
       return parseWikiInboxDetail(await get(wikiInboxItemUrl(id)))
     },
+    async fetchWikiInboxNeighbors(id) {
+      return parseWikiInboxNeighbors(await get(wikiInboxNeighborsUrl(id)))
+    },
     async addWikiInboxMaterial(request) {
       return parseWikiInboxItem(await send(WIKI_INBOX_MATERIAL_URL, request))
     },
     async setWikiInboxStage(id, stage) {
       return parseWikiInboxItem(await send(WIKI_INBOX_STAGE_URL, { id, stage }))
+    },
+    async startWikiInboxDiscussion(id) {
+      return parseWikiInboxDiscussion(await send(WIKI_INBOX_DISCUSS_URL, { id }))
     },
     async removeWikiInboxItem(id) {
       return parseWikiInboxRemoveResult(await send(WIKI_INBOX_REMOVE_URL, { id }))

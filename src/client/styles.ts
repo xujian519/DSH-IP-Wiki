@@ -1094,6 +1094,20 @@ button.iw-lint-group-title:hover { color: var(--dsw-alias-link); }
 .iw-wiki-inbox-detail { border-top: 0.5px solid var(--dsw-alias-border-l1); padding-top: 12px; }
 .iw-wiki-inbox-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .iw-wiki-inbox-meta .iw-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.iw-wiki-inbox-neighbors { margin: 8px 0 12px; }
+.iw-wiki-inbox-neighbor-list { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0; padding: 0; }
+.iw-wiki-inbox-neighbor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.iw-wiki-inbox-neighbor-score { font-variant-numeric: tabular-nums; font-weight: 500; }
+.iw-wiki-inbox-neighbor-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .iw-wiki-inbox-content {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

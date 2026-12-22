@@ -45,6 +45,11 @@ import type {
   WikiInboxDetail,
   WikiInboxRemoveResult,
 } from '../host/wiki-inbox'
+import type { WikiInboxDiscussion } from '../host/wiki-inbox-discussion'
+import type {
+  WikiInboxNeighbor,
+  WikiInboxNeighbors,
+} from '../host/wiki-inbox-neighbors'
 import type {
   LegacyMigrationArchiveBrowseRow,
   LegacyMigrationArchivePage,
@@ -1584,6 +1589,19 @@ export function parseWikiInboxDetail(value: unknown): WikiInboxDetail {
 }
 
 /**
+ * Read the payload returned after starting a DSH discussion session for an inbox item.
+ * @param value - the parsed JSON body carrying `item` and `session_id`.
+ * @returns the updated inbox item and its DSH session id.
+ */
+export function parseWikiInboxDiscussion(value: unknown): WikiInboxDiscussion {
+  const payload = objectOf(value, 'wiki inbox discussion')
+  return {
+    item: parseInboxItemValue(payload['item'], 'wiki inbox discussion item'),
+    session_id: requiredText(payload['session_id'], 'wiki inbox discussion session_id'),
+  }
+}
+
+/**
  * Read the removed material inbox record payload.
  * @param value - the parsed JSON body carrying the removed record and retained source ids.
  * @returns the removed record ids.
@@ -1593,6 +1611,37 @@ export function parseWikiInboxRemoveResult(value: unknown): WikiInboxRemoveResul
   return {
     id: requiredText(removed['id'], 'wiki inbox remove id'),
     source_id: requiredText(removed['source_id'], 'wiki inbox remove source_id'),
+  }
+}
+
+function parseWikiInboxNeighbor(value: unknown, what: string): WikiInboxNeighbor {
+  const item = objectOf(value, what)
+  return {
+    source_id: requiredText(item['source_id'], `${what} source_id`),
+    title: requiredText(item['title'], `${what} title`),
+    score: requiredNumber(item['score'], `${what} score`),
+    inbox_item_ids: arrayOf(item['inbox_item_ids']).map((id, index) => (
+      requiredText(id, `${what} inbox_item_ids[${String(index)}]`)
+    )),
+  }
+}
+
+/**
+ * Read one material inbox semantic near-duplicate check payload.
+ * @param value - the parsed JSON body carrying availability, threshold and candidates.
+ * @returns the check result.
+ */
+export function parseWikiInboxNeighbors(value: unknown): WikiInboxNeighbors {
+  const payload = objectOf(value, 'wiki inbox neighbors')
+  const available = payload['available']
+  if (typeof available !== 'boolean') throw new Error('dsh-ip-wiki: wiki inbox neighbors available is missing')
+  return {
+    available,
+    reason: textOr(payload['reason']),
+    threshold: requiredNumber(payload['threshold'], 'wiki inbox neighbors threshold'),
+    candidates: arrayOf(payload['candidates']).map((entry, index) => (
+      parseWikiInboxNeighbor(entry, `wiki inbox neighbors[${String(index)}]`)
+    )),
   }
 }
 

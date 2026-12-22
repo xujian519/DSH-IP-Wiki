@@ -21,7 +21,11 @@ interface StubLocale {
 }
 
 /** A Cordis client context stub that records what the plugin registers. */
-function stubClient(options: { readonly omit?: readonly string[]; readonly locale?: string } = {}): {
+function stubClient(options: {
+  readonly omit?: readonly string[]
+  readonly locale?: string
+  readonly uiWorkspace?: { openSession(target: string): void }
+} = {}): {
   readonly ctx: Context
   readonly injections: string[]
   readonly registrations: StubRegistration[]
@@ -56,6 +60,7 @@ function stubClient(options: { readonly omit?: readonly string[]; readonly local
       },
       getLocale: () => ({ locale: active.locale }),
     },
+    ...(options.uiWorkspace === undefined ? {} : { uiWorkspace: options.uiWorkspace }),
   }
   const ctx = {
     get: (key: string) => (omitted.has(key) ? undefined : services[key]),
@@ -111,10 +116,29 @@ describe('apply', () => {
       'addWikiInboxMaterial', 'confirmDraft', 'confirmWikiProposal', 'createWikiTagMerge', 'createWikiTagUnmerge', 'createWikiTagUpdate',
       'decideWikiMigration', 'deleteCard', 'discardDraft', 'fetchCard',
       'fetchDraft', 'fetchDrafts', 'fetchLint', 'fetchReport', 'fetchReports', 'fetchSearch', 'fetchSearchStatus',
-      'fetchStatus', 'fetchTree', 'fetchWikiDocument', 'fetchWikiInbox', 'fetchWikiInboxItem', 'fetchWikiMigration', 'fetchWikiMigrationArchive', 'fetchWikiMigrationEntry', 'fetchWikiPages', 'fetchWikiProposal', 'fetchWikiProposals',
+      'fetchStatus', 'fetchTree', 'fetchWikiDocument', 'fetchWikiInbox', 'fetchWikiInboxItem', 'fetchWikiInboxNeighbors', 'fetchWikiMigration', 'fetchWikiMigrationArchive', 'fetchWikiMigrationEntry', 'fetchWikiPages', 'fetchWikiProposal', 'fetchWikiProposals',
       'fetchWikiSearch', 'fetchWikiSnapshot', 'fetchWikiTagCenter', 'fetchWikiTags', 'rebuildIndex',
       'rejectWikiProposal', 'removeWikiInboxItem', 'reopenWikiMigration', 'revertDraft', 'setWikiInboxStage',
+      'startWikiInboxDiscussion',
     ])
+  })
+
+  it('opens a discussion session through the workspace service and degrades when it is absent', () => {
+    const opened: string[] = []
+    const stub = stubClient({ uiWorkspace: { openSession: (target) => { opened.push(target) } } })
+    apply(stub.ctx)
+    const injector = stub.registrations[0]?.options['inject'] as () => {
+      openSession: (sessionId: string) => boolean
+    }
+    expect(injector().openSession('sess-1')).toBe(true)
+    expect(opened).toEqual(['sess-1'])
+
+    const absent = stubClient()
+    apply(absent.ctx)
+    const absentInjector = absent.registrations[0]?.options['inject'] as () => {
+      openSession: (sessionId: string) => boolean
+    }
+    expect(absentInjector().openSession('sess-2')).toBe(false)
   })
 
   it('reads the sidebar label in the locale that is active when it is asked', () => {

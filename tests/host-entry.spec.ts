@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { apply, inject, name, resolveLibraryRoot } from '../src/index'
+import { importWikiInboxMaterial } from '../src/host/wiki-inbox'
 import { GUIDANCE_NAME, GUIDANCE_ORDER, guidance } from '../src/host/guidance'
 import { GUARD_HEADER, ROUTE_PREFIX } from '../src/shared/wire'
 import { missingService } from '../src/missing-service'
@@ -24,7 +25,10 @@ interface StubSection {
 }
 
 /** A Cordis context stub that records what the plugin mounts. */
-function stubContext(options: { readonly omit?: readonly string[] } = {}): {
+function stubContext(options: {
+  readonly omit?: readonly string[]
+  readonly sessionController?: unknown
+} = {}): {
   readonly ctx: Context
   readonly routes: StubRoute[]
   readonly sections: StubSection[]
@@ -59,6 +63,7 @@ function stubContext(options: { readonly omit?: readonly string[] } = {}): {
         return () => { disposed.push(`tool:${tool.name}`) }
       },
     },
+    ...(options.sessionController === undefined ? {} : { sessionController: options.sessionController }),
   }
   const ctx = {
     get: (key: string) => (omitted.has(key) ? undefined : services[key]),
@@ -261,6 +266,8 @@ describe('apply', () => {
     await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/material', '{"title":"","source_type":"article","confidentiality":"internal","text":"x","origin":{"kind":"clip"}}'), res)
     await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/stage', '{"id":"inb_0123456789abcdef0123456789abcdef","stage":"discussing"}'), res)
     await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/remove', '{"id":"inb_0123456789abcdef0123456789abcdef"}'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/inbox/neighbors?id=missing'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/discuss', '{"id":"missing"}'), res)
     expect(answers[0]).toEqual({ sourceManifests: [], sourceSummaries: [], knowledgePages: [], tagCatalog: { schema_version: 1, tags: [] } })
     expect(answers[1]).toEqual({ proposals: [] })
     expect(answers[2]).toEqual({ error: 'no proposal missing' })
@@ -294,6 +301,57 @@ describe('apply', () => {
     expect(answers[21]).toEqual({ error: '材料标题不能为空' })
     expect(answers[22]).toEqual({ error: '收件箱条目不存在：inb_0123456789abcdef0123456789abcdef' })
     expect(answers[23]).toEqual({ error: 'no inbox item inb_0123456789abcdef0123456789abcdef' })
+    expect(answers[24]).toEqual({ error: 'no inbox item missing' })
+    expect(answers[25]).toEqual({ error: 'no inbox item missing' })
+    await fixture.dispose()
+  })
+
+  it('starts an inbox discussion session through the registered handler', async () => {
+    const fixture = await makeLibrary()
+    const calls: { method: string; request: unknown }[] = []
+    const sessionController = {
+      async create(request: unknown) {
+        calls.push({ method: 'create', request })
+        return { sessionId: 'sess-tw' }
+      },
+      async prompt(request: unknown) {
+        calls.push({ method: 'prompt', request })
+        return { accepted: true }
+      },
+    }
+    const stub = stubContext({ sessionController })
+    apply(stub.ctx, { libraryRoot: fixture.root })
+    const item = await importWikiInboxMaterial(fixture.root, {
+      title: '粘贴判决',
+      source_type: 'judgment',
+      confidentiality: 'internal',
+      text: '判决正文第一段。',
+      origin: { kind: 'clip' },
+    })
+    const handler = stub.routes[0]?.handler as (req: IncomingMessage, res: ServerResponse) => Promise<void>
+    const answers: unknown[] = []
+    const res = {
+      writeHead: () => {},
+      end: (body: string) => { answers.push(JSON.parse(body) as unknown) },
+    } as unknown as ServerResponse
+    const req = {
+      headers: { [GUARD_HEADER]: '1' },
+      method: 'POST',
+      url: '/dsh-ip-wiki/wiki/inbox/discuss',
+      [Symbol.asyncIterator]: async function* requestBody() {
+        yield JSON.stringify({ id: item.id })
+      },
+    } as unknown as IncomingMessage
+    await handler(req, res)
+    expect(answers[0]).toMatchObject({
+      item: { id: item.id, stage: 'discussing' },
+      session_id: 'sess-tw',
+    })
+    expect(calls[0]).toEqual({ method: 'create', request: { cwd: fixture.root } })
+    expect(calls[1]).toMatchObject({
+      method: 'prompt',
+      request: { sessionId: 'sess-tw', mode: 'queue' },
+    })
     await fixture.dispose()
   })
 

@@ -57,8 +57,10 @@ import {
   GUARD_HEADER,
   ROUTE_PREFIX,
   WIKI_DOCUMENT_PATH,
+  WIKI_INBOX_DISCUSS_PATH,
   WIKI_INBOX_ITEM_PATH,
   WIKI_INBOX_MATERIAL_PATH,
+  WIKI_INBOX_NEIGHBORS_PATH,
   WIKI_INBOX_PATH,
   WIKI_INBOX_REMOVE_PATH,
   WIKI_INBOX_STAGE_PATH,
@@ -215,6 +217,8 @@ function wikiDeps(root: string, overrides: Partial<WikiRouteDeps> = {}): WikiRou
     reopenMigration: request => reopenLegacyMigrationEntry(root, request),
     inbox: () => listWikiInboxItems(root),
     inboxItem: id => readWikiInboxItem(root, id),
+    inboxNeighbors: async () => ({ available: false, reason: 'spec stub', threshold: 0.9, candidates: [] }),
+    discussInbox: async () => undefined,
     importInbox: request => importWikiInboxMaterial(root, request),
     setInboxStage: request => setWikiInboxStage(root, request),
     removeInbox: request => removeWikiInboxItem(root, request),
@@ -1437,5 +1441,77 @@ describe('the v1 wiki inbox routes', () => {
       .toEqual({ status: 400, body: { error: '收件箱读取失败' } })
     expect(await request(brokenBase, removePath, { method: 'POST', body: { id: 'inb_x' } }))
       .toEqual({ status: 400, body: { error: '收件箱移除失败' } })
+  })
+
+  it('checks semantic near duplicates for an inbox item over HTTP', async () => {
+    const { root } = await setupWiki()
+    const imported = await importWikiInboxMaterial(root, {
+      title: '粘贴判决',
+      source_type: 'judgment',
+      confidentiality: 'internal',
+      text: '判决正文第一段。',
+      origin: { kind: 'clip' },
+    })
+    const neighbors = {
+      available: true,
+      reason: '',
+      threshold: 0.9,
+      candidates: [{ source_id: 'src_other', title: '相似来源', score: 0.95, inbox_item_ids: [] }],
+    }
+    const base = await startServer(routeDeps(root, {
+      inboxNeighbors: async id => (id === imported.id ? neighbors : undefined),
+    }))
+    const neighborsPath = `${urlFor(WIKI_INBOX_NEIGHBORS_PATH)}?id=${encodeURIComponent(imported.id)}`
+    expect(await request(base, neighborsPath)).toEqual({ status: 200, body: neighbors })
+    expect(await request(base, `${urlFor(WIKI_INBOX_NEIGHBORS_PATH)}?id=missing`)).toEqual({
+      status: 404,
+      body: { error: 'no inbox item missing' },
+    })
+    expect(await request(base, urlFor(WIKI_INBOX_NEIGHBORS_PATH), { method: 'POST' })).toEqual({
+      status: 405,
+      body: { error: 'POST is not allowed on this route; GET is' },
+    })
+    const brokenBase = await startServer(routeDeps(root, {
+      inboxNeighbors: async () => {
+        throw new Error('近似重复检查失败')
+      },
+    }))
+    expect(await request(brokenBase, neighborsPath)).toEqual({
+      status: 400,
+      body: { error: '近似重复检查失败' },
+    })
+  })
+
+  it('starts a DSH discussion session for an inbox item over HTTP', async () => {
+    const { root } = await setupWiki()
+    const imported = await importWikiInboxMaterial(root, {
+      title: '粘贴判决',
+      source_type: 'judgment',
+      confidentiality: 'internal',
+      text: '判决正文第一段。',
+      origin: { kind: 'clip' },
+    })
+    const discussion = { item: { ...imported, stage: 'discussing' as const }, session_id: 'sess_abc' }
+    const base = await startServer(routeDeps(root, {
+      discussInbox: async id => (id === imported.id ? discussion : undefined),
+    }))
+    const discussPath = urlFor(WIKI_INBOX_DISCUSS_PATH)
+    expect(await request(base, discussPath, { method: 'POST', body: { id: imported.id } }))
+      .toEqual({ status: 200, body: discussion })
+    expect(await request(base, discussPath, { method: 'POST', body: { id: 'missing' } }))
+      .toEqual({ status: 404, body: { error: 'no inbox item missing' } })
+    expect(await request(base, discussPath, { method: 'POST', body: {} }))
+      .toEqual({ status: 400, body: { error: 'id is required' } })
+    expect(await request(base, discussPath)).toEqual({
+      status: 405,
+      body: { error: 'GET is not allowed on this route; POST is' },
+    })
+    const brokenBase = await startServer(routeDeps(root, {
+      discussInbox: async () => {
+        throw new Error('讨论会话启动失败')
+      },
+    }))
+    expect(await request(brokenBase, discussPath, { method: 'POST', body: { id: imported.id } }))
+      .toEqual({ status: 400, body: { error: '讨论会话启动失败' } })
   })
 })

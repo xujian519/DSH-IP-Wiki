@@ -101,6 +101,10 @@ function routeDeps(root: string): RouteDeps {
       },
       inbox: async () => [],
       inboxItem: async () => undefined,
+      inboxNeighbors: async () => ({ available: false, reason: 'spec stub', threshold: 0.9, candidates: [] }),
+      discussInbox: async () => {
+        throw 'wiki inbox discuss exploded'
+      },
       importInbox: async () => {
         throw 'wiki inbox import exploded'
       },

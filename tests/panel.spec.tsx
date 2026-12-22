@@ -378,10 +378,16 @@ function stubApi(options: {
     async fetchWikiInboxItem() {
       throw new Error('unused in panel tests')
     },
+    async fetchWikiInboxNeighbors() {
+      throw new Error('unused in panel tests')
+    },
     async addWikiInboxMaterial() {
       throw new Error('unused in panel tests')
     },
     async setWikiInboxStage() {
+      throw new Error('unused in panel tests')
+    },
+    async startWikiInboxDiscussion() {
       throw new Error('unused in panel tests')
     },
     async removeWikiInboxItem() {
@@ -406,6 +412,16 @@ describe('LibraryPanel', () => {
     expect(text).toContain('未确认1')
     expect(text).toContain('已确认1')
     expect(text).toContain('待确认清单（1）')
+    await view.unmount()
+  })
+
+  it('accepts the optional DSH session opener injected by the client entry', async () => {
+    const view = await mount(<LibraryPanel api={stubApi()} localeId="zh-CN" openSession={() => true} />)
+    expect(view.text()).toContain('IP 知识库')
+    const wikiButton = view.all('button').find(button => button.textContent === '知识库')
+    await view.click(defined(wikiButton))
+    await view.flush()
+    expect(view.text()).toContain('整理一份材料')
     await view.unmount()
   })
 

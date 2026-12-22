@@ -143,6 +143,12 @@ export const WIKI_INBOX_STAGE_PATH = '/wiki/inbox/stage'
 /** Route suffix for removing one inbox runtime record while keeping its Raw source. */
 export const WIKI_INBOX_REMOVE_PATH = '/wiki/inbox/remove'
 
+/** Route suffix for checking one inbox item against other Raw sources for semantic near duplicates. */
+export const WIKI_INBOX_NEIGHBORS_PATH = '/wiki/inbox/neighbors'
+
+/** Route suffix for starting a DSH discussion session for one inbox item. */
+export const WIKI_INBOX_DISCUSS_PATH = '/wiki/inbox/discuss'
+
 /** Route suffix for reading the legacy migration review overview. */
 export const WIKI_MIGRATION_PATH = '/wiki/migration'
 
@@ -222,6 +228,12 @@ export const WIKI_INBOX_STAGE_URL = `${ROUTE_PREFIX}${WIKI_INBOX_STAGE_PATH}`
 /** Absolute URL of the material inbox runtime record removal route. */
 export const WIKI_INBOX_REMOVE_URL = `${ROUTE_PREFIX}${WIKI_INBOX_REMOVE_PATH}`
 
+/** Absolute URL of the material inbox semantic near-duplicate check route. */
+export const WIKI_INBOX_NEIGHBORS_URL = `${ROUTE_PREFIX}${WIKI_INBOX_NEIGHBORS_PATH}`
+
+/** Absolute URL of the material inbox discussion start route. */
+export const WIKI_INBOX_DISCUSS_URL = `${ROUTE_PREFIX}${WIKI_INBOX_DISCUSS_PATH}`
+
 /** Absolute URL of the legacy migration review overview route. */
 export const WIKI_MIGRATION_URL = `${ROUTE_PREFIX}${WIKI_MIGRATION_PATH}`
 
@@ -262,6 +274,15 @@ export function wikiDocumentUrl(id: string): string {
  */
 export function wikiInboxItemUrl(id: string): string {
   return `${ROUTE_PREFIX}${WIKI_INBOX_ITEM_PATH}?${WIKI_QUERY.id}=${encodeURIComponent(id)}`
+}
+
+/**
+ * Absolute URL of one material inbox semantic near-duplicate check.
+ * @param id - the inbox item id.
+ * @returns the URL to fetch.
+ */
+export function wikiInboxNeighborsUrl(id: string): string {
+  return `${ROUTE_PREFIX}${WIKI_INBOX_NEIGHBORS_PATH}?${WIKI_QUERY.id}=${encodeURIComponent(id)}`
 }
 
 /**

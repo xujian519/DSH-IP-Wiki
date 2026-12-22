@@ -58,6 +58,7 @@ import type {
   WikiInboxDetail,
   WikiInboxMaterialRequest,
 } from '../host/wiki-inbox'
+import type { WikiInboxNeighbors } from '../host/wiki-inbox-neighbors'
 import type {
   LegacyMigrationArchivePage,
   LegacyMigrationArchiveStream,
@@ -814,6 +815,9 @@ type ChangeChoice =
   | { readonly decision: 'rejected' }
   | { readonly decision: 'modified'; readonly content: string }
 
+/** Open one DSH session by id; returns whether a session view was opened. */
+export type OpenWikiSession = (sessionId: string) => boolean
+
 /** What the panel's slot injects for the v1 reader. */
 export interface WikiLibraryPanelProps {
   /** The Client's access to the library routes. */
@@ -822,6 +826,8 @@ export interface WikiLibraryPanelProps {
   readonly localeId: string
   /** Switch back to the legacy card library view. */
   readonly onShowCards: () => void
+  /** Open a newly started DSH discussion session when the Host provides the Client service. */
+  readonly openSession?: OpenWikiSession
 }
 
 /** The message one failure renders as. */
@@ -837,7 +843,15 @@ function inboxOriginText(origin: SourceOriginRecord, t: Messages): string {
 }
 
 /** Material Inbox: import text materials into Raw and browse their original text. */
-function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }): ReactNode {
+function InboxReader({
+  api,
+  t,
+  onOpenSession,
+}: {
+  readonly api: HostApi
+  readonly t: Messages
+  readonly onOpenSession: OpenWikiSession | undefined
+}): ReactNode {
   const [items, setItems] = useState<readonly InboxItem[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingError, setLoadingError] = useState<string | null>(null)
@@ -857,9 +871,13 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
   const [batchError, setBatchError] = useState<string | null>(null)
+  const [neighbors, setNeighbors] = useState<WikiInboxNeighbors | null>(null)
+  const [neighborsError, setNeighborsError] = useState<string | null>(null)
+  const [checkingNeighbors, setCheckingNeighbors] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const listSeqRef = useRef(0)
   const detailSeqRef = useRef(0)
+  const neighborsSeqRef = useRef(0)
 
   useEffect(() => {
     const seq = ++listSeqRef.current
@@ -884,7 +902,11 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
 
   useEffect(() => {
     const seq = ++detailSeqRef.current
+    neighborsSeqRef.current += 1
     setConfirmingRemove(false)
+    setNeighbors(null)
+    setNeighborsError(null)
+    setCheckingNeighbors(false)
     if (selectedId === null) {
       setDetail(null)
       setDetailError(null)
@@ -956,15 +978,31 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
     setNotice(null)
     setDetailError(null)
     try {
-      await api.setWikiInboxStage(id, 'discussing')
-      setNotice(t.wikiInboxNoticeDiscussing)
+      const started = await api.startWikiInboxDiscussion(id)
+      const opened = onOpenSession?.(started.session_id) ?? false
+      setNotice(opened ? t.wikiInboxNoticeDiscussing : `${t.wikiInboxNoticeDiscussing}（${started.session_id}）`)
       setReloadToken(previous => previous + 1)
     } catch (cause) {
       setDetailError(describe(cause))
     } finally {
       setBusy(false)
     }
-  }, [api, t])
+  }, [api, onOpenSession, t])
+
+  const checkNeighbors = useCallback(async (id: string): Promise<void> => {
+    const seq = ++neighborsSeqRef.current
+    setCheckingNeighbors(true)
+    setNeighbors(null)
+    setNeighborsError(null)
+    try {
+      const next = await api.fetchWikiInboxNeighbors(id)
+      whenCurrent(neighborsSeqRef, seq, () => { setNeighbors(next) })
+    } catch (cause) {
+      whenCurrent(neighborsSeqRef, seq, () => { setNeighborsError(describe(cause)) })
+    } finally {
+      whenCurrent(neighborsSeqRef, seq, () => { setCheckingNeighbors(false) })
+    }
+  }, [api])
 
   const removeItem = useCallback(async (id: string): Promise<void> => {
     setBusy(true)
@@ -994,10 +1032,12 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
     setNotice(null)
     setBatchError(null)
     try {
+      let lastSessionId = ''
       for (const id of ids) {
-        await api.setWikiInboxStage(id, 'discussing')
+        lastSessionId = (await api.startWikiInboxDiscussion(id)).session_id
       }
-      setNotice(t.wikiInboxNoticeBatchDiscussing)
+      const opened = onOpenSession?.(lastSessionId) ?? false
+      setNotice(opened ? t.wikiInboxNoticeBatchDiscussing : `${t.wikiInboxNoticeBatchDiscussing}（${lastSessionId}）`)
       setSelectedIds([])
     } catch (cause) {
       setBatchError(describe(cause))
@@ -1005,7 +1045,7 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
       setReloadToken(previous => previous + 1)
       setBusy(false)
     }
-  }, [api, t])
+  }, [api, onOpenSession, t])
 
   return (
     <div className="iw-wiki-inbox">
@@ -1242,6 +1282,14 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
             ) : null}
             <button
               type="button"
+              className="iw-btn"
+              disabled={busy || checkingNeighbors}
+              onClick={() => { void checkNeighbors(detail.item.id) }}
+            >
+              {checkingNeighbors ? t.wikiInboxNeighborsChecking : t.wikiInboxNeighborsCheck}
+            </button>
+            <button
+              type="button"
               className="iw-btn iw-btn-danger"
               disabled={busy}
               onClick={() => { setConfirmingRemove(true) }}
@@ -1249,6 +1297,39 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
               {t.wikiInboxRemove}
             </button>
           </div>
+          {neighborsError === null ? null : (
+            <div className="iw-error" role="alert">
+              <span className="iw-error-text">{neighborsError}</span>
+            </div>
+          )}
+          {neighbors === null ? null : !neighbors.available ? (
+            <p className="iw-hint">{`${t.wikiInboxNeighborsUnavailable}：${neighbors.reason}`}</p>
+          ) : neighbors.candidates.length === 0 ? (
+            <p className="iw-hint">{`${t.wikiInboxNeighborsNone}（≥ ${neighbors.threshold.toFixed(2)}）`}</p>
+          ) : (
+            <section className="iw-wiki-inbox-neighbors" aria-label={t.wikiInboxNeighborsTitle}>
+              <h4>{`${t.wikiInboxNeighborsTitle}（${String(neighbors.candidates.length)}）`}</h4>
+              <p className="iw-hint">{`${t.wikiInboxNeighborsHint}（≥ ${neighbors.threshold.toFixed(2)}）`}</p>
+              <ul className="iw-wiki-inbox-neighbor-list">
+                {neighbors.candidates.map(candidate => (
+                  <li key={candidate.source_id} className="iw-wiki-inbox-neighbor">
+                    <span className="iw-wiki-inbox-neighbor-score">{candidate.score.toFixed(3)}</span>
+                    <span className="iw-wiki-inbox-neighbor-title">{candidate.title}</span>
+                    <span className="iw-row-meta">{candidate.source_id}</span>
+                    {candidate.inbox_item_ids.length === 0 ? null : (
+                      <button
+                        type="button"
+                        className="iw-btn iw-btn-quiet"
+                        onClick={() => { setSelectedId(candidate.inbox_item_ids[0] as string) }}
+                      >
+                        {t.wikiInboxNeighborsOpen}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {detail.item.stage === 'discussing' ? <p className="iw-hint">{t.wikiInboxDiscussingHint}</p> : null}
           {!confirmingRemove ? null : (
             <div className="iw-confirm iw-confirm-stack" role="group" aria-label={t.wikiInboxRemoveAsk}>
@@ -2274,7 +2355,7 @@ async function loadProposalBases(
  * @param props - the injected host API, active locale id and legacy switch.
  * @returns the panel.
  */
-export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPanelProps): ReactNode {
+export function WikiLibraryPanel({ api, localeId, onShowCards, openSession }: WikiLibraryPanelProps): ReactNode {
   const t = dictionaryFor(localeId)
   const [tags, setTags] = useState<readonly WikiTagSummary[]>([])
   const [tagsLoading, setTagsLoading] = useState(true)
@@ -3001,7 +3082,7 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
               onOpenInbox={openInbox}
             />
           ) : selection.kind === 'inbox' ? (
-            <InboxReader api={api} t={t} />
+            <InboxReader api={api} t={t} onOpenSession={openSession} />
           ) : selection.kind === 'migration' ? (
             <MigrationReview
               api={api}
