@@ -16,6 +16,8 @@ DeepSeek Harness 的 **IP 知识库面板**插件：把本地卡片库搬到 Har
 | 左栏报告 | `reports/` 下的整理报告（映射、去重、lint），表格按原样渲染 |
 | 右栏阅读器 | 卡片正文（Markdown；标题 / 列表 / 引用 / 代码 / 表格 / `[[双链]]` 均可读）、卡型 / 域 / 概念 / 状态 / 置信度 / 质量 / 辖区 / 法条依据 / 来源路径 |
 
+标题行右侧的「知识库」按钮可切换到 v1 知识库阅读器：进入后默认落在首页，显示最近打开文档的「继续阅读」卡片（标题、当前认识摘要、标签与上次阅读位置）、「我的标签」（只列已固定的活动标签及计数，点击进入该标签）与「最近主题」（最多 5 条其他最近文档），只有存在待确认提案时才显示「待确认批次」数量与「进入待确认」；打开文档会记录最近打开、当时侧栏标签交集与分层以及阅读滚动位置，继续阅读或重新打开时恢复这些现场，偏好只保存在当前浏览器 `localStorage`（`dsh-ip-wiki.recent-docs.v1`），不写 `Wiki/`、不生成提案或版本。左栏按活动标签（多选取交集）和可用知识 / 待整理 / 待复核 / 来源摘要分层列出文档，搜索默认限定当前标签并可一键扩大到全库，范围外匹配单独折叠；右栏显示正文、依据与本页指向 / 指向本页关系；待确认提案逐项显示相对当前正文的差异，可在面板里修改正文（知识页与来源摘要保留原 frontmatter、标签目录编辑完整 YAML）并按 `modified` 决定提交，也可逐项接受或拒绝变化、整批确认写入或拒绝。旧卡片面板仍是初始视图，「卡片库」按钮切回。标签中心已接入：侧栏提供「标签中心」入口，按名称包含或别名交叉匹配列出待合并建议，比较页展示两个标签的页面数、来源摘要数、最近使用与代表页面且不预先选择保留名称；选定保留名称后生成待确认合并提案，确认前不改 `Wiki/`，确认后在提案阅读器里看到标签目录与页面标签变化。活动标签行显示别名并提供「编辑」，可生成只改标签目录的名称/别名待确认提案（名称重名、空别名等由服务端拒绝，确认前不改 `Wiki/`，确认后页面标签保持不变）。活动标签行还提供「固定」/「已固定」切换，已固定标签按「已固定（N）」置顶分组，其余进入「其他活动标签（M）」，偏好只保存在当前浏览器 `localStorage`（`dsh-ip-wiki.pinned-tags.v1`），不写 `Wiki/tags.yaml`、不生成提案或版本，刷新页面后仍保留。已合并标签行提供「撤销合并」，按已提交合并批次与不可变版本生成反向待确认提案，合并后被改动、当前文件缺失或前版版本不可用的页面会跳过并计为冲突。v1 证据的 Raw 资产字节数/SHA-256、抽取文本引文、page/section/paragraph/字符范围定位以及保存 HTML 快照上的 `web_anchor` 元素定位都会在提交前核对；读取时核对失败会把页面派生为待复核，修复 Raw 后重新读取可恢复。v1 数据契约与交互决定见[页面与数据字段](docs/design/2026-12-22-ip-knowledge-data-model.md)、[v1 面板阅读器与提案确认](docs/notes/implemented/2026-12-22-wiki-panel.md)、[面板提案正文差异与 modified 修改](docs/notes/implemented/2026-12-22-wiki-panel-proposal-edit.md)、[标签中心](docs/notes/implemented/2026-12-22-wiki-tag-center.md)、[标签撤销合并](docs/notes/implemented/2026-12-22-wiki-tag-unmerge.md)、[标签改名/别名编辑](docs/notes/implemented/2026-12-22-wiki-tag-update.md)、[标签固定偏好](docs/notes/implemented/2026-12-22-wiki-tag-pinned-preference.md)、[网页锚点核对](docs/notes/implemented/2026-12-22-wiki-web-anchor-html-snapshot.md)与[首页与最近阅读偏好](docs/notes/implemented/2026-12-22-wiki-home-recent-reading.md)；v1 智能体工具（`ip_wiki_v1_search` / `ip_wiki_v1_read` / `ip_wiki_v1_propose` / `ip_wiki_v1_review`）已接入。旧工作台迁移先提供只读清单与归档导出工具，保留两份活动数据库的原始条目、正文差异、旧标签、使用统计与历史流（见[旧工作台只读迁移清单与归档导出](docs/notes/implemented/2026-12-22-legacy-workbench-migration-inventory.md)），并支持把清单显式导入库根后在侧栏「迁入复核」按旧标签或来源库分组逐条决定去向（见[旧工作台迁入复核与四种去向落盘](docs/notes/implemented/2026-12-22-legacy-migration-review.md)）；当前 IP 卡片库也可经 `--card-library` 只读扫描进入同一份复核清单，保留卡片路径、类型、状态、领域、概念、置信/质量与旧关系（见[当前 IP 卡片库只读迁入清单与复核元数据](docs/notes/implemented/2026-12-22-card-library-migration-inventory.md)）。
+
 ## 面板界面
 
 界面只消费主题令牌（`--dsw-*`），不引图标库、不写死颜色，亮暗两套配色共用一份样式：
@@ -47,6 +49,10 @@ DeepSeek Harness 的 **IP 知识库面板**插件：把本地卡片库搬到 Har
 | `ip_wiki_search` | 检索卡片库：命中卡片 + 片段 + 出处（法条 / 来源路径）+ 实际检索级别 |
 | `ip_wiki_get` | 按路径读一张卡的完整正文 |
 | `ip_wiki_cite` | **逐字核对**一处引用是否真在卡里，命中给上下文，不命中报"没有这段原文" |
+| `ip_wiki_v1_search` | v1 Wiki 检索：标签交集 / 状态 / 类型，正式命中与范围外候选分开计数 |
+| `ip_wiki_v1_read` | v1 Wiki 阅读：按稳定 ID 读正文、证据与双向关系，或列活动标签 / 范围页面 |
+| `ip_wiki_v1_propose` | 生成待确认 v1 提案：服务端派生 ID、Schema 快照与前后文件哈希，只写待确认区 |
+| `ip_wiki_v1_review` | v1 提案列表 / 正文差异查看 / 确认（含 `modified` 改写）/ 拒绝 |
 
 实测验收（20 题真实业务问题、真端点 + 真库 139 张：117 在用 / 22 已废弃）：**命中@1 = 17/20，命中@3 = 19/20**，全部由精排级排序。金标以**合并卡**为正解（20 题里有 4 题原本指向的卡已被合并取代；同一轮沿用旧金标实测为 14/20、16/20——两个数并列记录，不当成“修好了涨 3 分”的证据）。复跑：`DSH_IP_WIKI_EVAL=1 pnpm exec vitest run tests/p1-eval.spec.ts`。
 
@@ -126,6 +132,26 @@ tsx scripts/import-wiki.ts --root <库根> --batch 1                   # 写这�
 - **`related_concepts` 由页内 `[[…]]` 解析而来，且在整批内解析**：所以整批**一次落库**，`broken-link` 保持 0；解析不出的目标记在 `wiki_links`，不进门禁。
 - **幂等**：时间戳取源文件 mtime，草稿 id 由"目标路径 + 卡片全文"决定，同一份 vault 重跑不重复排队。
 - **落库即 `status: "draft"`**：落库 ≠ 有人读过；之后用 `ip_wiki_confirm` 排队确认。
+
+### 旧数据迁移：只读清单、导入与迁入复核
+
+`scripts/legacy-migration.ts` 以只读方式扫描两份活动旧工作台数据库与当前 IP 卡片库，把待复核条目、旧标签计数与历史归档写到指定输出目录；加上 `--library` 时同时把同一份清单导入该库的隐藏目录，供面板复核，不修改源库或卡片库数据，也不自动确认或合并任何旧条目：
+
+```sh
+tsx scripts/legacy-migration.ts \
+  --database patent-workbench=<patent-workbench.db 路径> \
+  --database workbench=<workbench.db 路径> \
+  --card-library card-library=<当前 IP 卡片库根> \
+  --out /tmp/ip-wiki-migration \
+  --library <IP-wiki 库根>
+
+# 只按库内归档文件再导出（不打开源数据库）
+tsx scripts/legacy-migration.ts \
+  --library <IP-wiki 库根> \
+  --export-archive /tmp/ip-wiki-archive
+```
+
+`--database` 与 `--card-library` 可单独或组合使用；`--export-archive` 与扫描参数互斥，只读取并核对目标库 `.dsh-ip-wiki/migration/archive/` 下的三份 JSONL 与 `manifest.json`，再逐字节写出一份副本，输出 `library_archive_export`。输出目录包含 `inventory.json`（按正文精确哈希归并的待复核条目、原始记录、重复/同题异文/来源缺失/案件绑定/替代等标记、旧标签计数与召回使用统计；卡片库条目另保留原路径、类型、状态、领域、概念、置信/质量、来源与旧关系）、`archive/drafts.jsonl`、`archive/recall-logs.jsonl`、`archive/task-memories.jsonl` 与带文件哈希的 `manifest.json`（卡片库不产生归档流行）。导入只写 `.dsh-ip-wiki/migration/inventory.json`；同一清单重复导入是幂等操作，已有决定时不能替换成另一份清单。带 `--library` 时还会把草稿、召回日志与任务记忆三份原始 JSONL 及带字节数/SHA-256 的 `manifest.json` 导入 `.dsh-ip-wiki/migration/archive/`，与 `--out` 目录同名字节一致，复核页顶部显示三类计数与导入时间；同样幂等，已有决定后归档内容冻结，不再替换。复核页归档摘要下提供「浏览归档流」：按草稿/召回日志/任务记忆切换并分页读取库内归档文件（每页 25 行），展示归一字段与「查看原始 JSON」，读取时核对清单文件项、字节数、SHA-256、行数与逐行来源库字段；`--library … --export-archive …` 可按库内文件再导出逐字节一致的三个 JSONL 与 `manifest.json`。v1 面板侧栏「迁入复核」按旧标签或来源库分组并可按标题/旧标签筛选，卡片库条目在列表显示已确认卡/未确认卡/已废弃卡芯片，条目详情显示旧库原文、每份原始记录、文件核对状态（有界只读读取：字节数、SHA-256、文本开头预览，以及缺失/目录/二进制/超限/不可读/无效路径分类）与召回/引用统计，以及卡片路径、类型、状态、领域、概念、置信/质量与旧关系；每条默认未处理，由人选择：确认为独立知识页（写不可变 Raw 来源并经批次提交可用知识页）、合并到已有主题（写 Raw 来源并生成待确认合并提案，确认仍走提案阅读器）、仅保留为历史资料（只留决定记录）或暂缓处理（留在分组中可再选）。决定记录在 `.dsh-ip-wiki/migration/decisions.json`，不能直接改选其他去向（暂缓除外）；历史决定与未确认合并决定可在复核界面「撤销决定」回到待复核，待确认合并提案会同时被拒绝，再次合并生成带 `r2` 等后缀的新提案 ID，独立页与已确认合并不可撤销。设计决定与边界见[旧工作台只读迁移清单与归档导出](docs/notes/implemented/2026-12-22-legacy-workbench-migration-inventory.md)、[当前 IP 卡片库只读迁入清单与复核元数据](docs/notes/implemented/2026-12-22-card-library-migration-inventory.md)、[旧工作台迁入复核与四种去向落盘](docs/notes/implemented/2026-12-22-legacy-migration-review.md)、[撤销迁入决定与合并提案被拒绝后的重选](docs/notes/implemented/2026-12-22-legacy-migration-reopen.md)、[旧 file_link 来源文件的有界只读核对](docs/notes/implemented/2026-12-22-file-link-content-check.md)、[旧工作台归档流导入目标库隐藏目录](docs/notes/implemented/2026-12-22-archive-stream-import.md)与[归档流分页浏览与按库内文件再导出](docs/notes/implemented/2026-12-22-archive-stream-browse-export.md)。
 
 ## 索引重建（门禁报的漂移，面板里一键修）
 
@@ -236,9 +262,10 @@ plugin_manager { action: "install_bundle", target: "/Users/xujian/projects/dsh-i
 1. **写入只有两条路**：草稿只落 `.dsh-ip-wiki/`；`cards/` 只在确认时被写，且可回滚。卡片互链的落库仍待做。
 2. **改代码要重启**。宿主半边是启动时载入模块的：换了 `lib/` 需要重启 Harness（或重载 profile）才生效；客户端半边刷新页面即可。
 3. **`[[双链]]` 能跳，但只在解析得出时**。正文里的双链在「卡片 id / 标题 / 文件名 / 页名」里找目标，找到就是可点的控件，找不到保持纯文本——不装作能点。`[[页名#小节|显示文字]]` 这种 Obsidian 写法按页名解析、按显示文字呈现；**锚点只用来认出是哪一页，不做滚动**（跳到卡，不滚到小节）。真库 5,513 条正文双链里按这个口径有 4,125 条可跳，其余的多半正是 `wiki_links` 记下的那批「该建卡」。
-4. **无浏览器的真机验证**。渲染逻辑由 jsdom 测试覆盖，未在真实浏览器里跑过交互；面板席位、路由、数据均由实测证据确认（见下）。
+4. **浏览器真机验证范围**。v1 首页（我的标签/继续阅读/最近主题/待确认批次）、最近打开与阅读位置恢复、标签中心、合并/撤销合并、活动标签改名/别名编辑、固定/取消固定（刷新后偏好保留）、迁入复核（分组筛选、合并→确认写入、独立页、暂缓后再选历史、历史决定撤销、待确认合并提案撤销并拒绝、收件箱拒绝后撤销重选 `r2` 提案、独立页与已确认合并锁定提示、卡片库状态芯片与元数据、归档流分页浏览与原始 JSON 查看、刷新保持、390×844 无横向溢出）与 DSH 面板席位挂载已在真实 Chromium 与隔离 `DSH_HOME` 的临时库里验证；固定与阅读偏好只在当前浏览器 origin 的 `localStorage` 有效，换 origin 或清除存储会丢失；最近记录保存上次打开时的标题/摘要/标签快照，文件被删除后继续入口会读取失败；旧卡片面板交互仍由 jsdom 测试覆盖（见 `docs/TECH_DEBT.md` 与相关决策记录）。
 5. **库根不可写时不影响面板**：根不存在时状态条给出明确原因，而不是空白。
 6. **预热进度是快照**：面板打开时读一次 `/search-status`，不轮询，靠「刷新」更新。向量缓存被同一台机器上的多个库共用——键里含库内相对路径与内容哈希，不会串味，但两个库交替使用会让缓存来回重写。
+7. **旧数据迁移由人逐条复核**。`scripts/legacy-migration.ts` 只读扫描两份活动数据库与当前 IP 卡片库，归档原始条目、旧标签、召回统计与草稿/召回日志/任务记忆；`--library` 只导入隐藏清单，不修改源库或卡片库数据，也不自动确认或合并任何旧条目。迁入复核与四种去向已落地：独立页默认按最严等级 `confidential` 写 Raw 来源并提交可用知识页，合并只生成待确认提案且会同步提升目标页保密等级，历史与暂缓只写决定记录；历史决定与未确认合并决定可撤销回待复核（待确认提案同时被拒绝，再次合并使用 `r2` 等新提案 ID），独立知识页与已确认合并仍不可撤销；卡片库经 `--card-library` 只读进入同一复核清单并保留卡片元数据，当前卡片库在切换前继续只读；旧 `file_link` 在扫描期做有界只读核对（只接受绝对路径与本地 `file://` URL，文件上限 1 MiB，文本预览前 2,000 字符并记录 SHA-256；目录、二进制、超限、缺失与无效路径只记录状态），核对结果是扫描时快照，需重新扫描并导入无决定的清单才能刷新；草稿、召回日志与任务记忆归档流经 `--library` 导入目标库隐藏目录 `.dsh-ip-wiki/migration/archive/`（与 `--out` 同名文件逐字节一致，带哈希清单，复核页显示计数；已有迁入决定后不替换），复核页可按流分页浏览并查看每行原始 JSON，`--library … --export-archive …` 可按库内文件再导出逐字节副本（不打开源数据库）；模型辅助迁移建议与按需重读 `file_link` 仍未实现。SQLite WAL 只读连接会更新 `-shm` 共享内存索引文件的时间戳，`.db` 与 `-wal` 内容不变。
 
 完整台账——已验收批次、未决事项与事故记录——见 [docs/TECH_DEBT.md](docs/TECH_DEBT.md)。
 

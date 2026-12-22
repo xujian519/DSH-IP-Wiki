@@ -16,8 +16,34 @@ import type {
   SearchStatus,
 } from '../shared/card'
 import type { IndexBuild } from '../shared/card'
+import type { BatchDecision, ChangeBatchRecord, ModelSnapshot } from '../host/data-model'
 import type { CardDraft, ConfirmResult, DraftView, RevertResult } from '../host/drafts'
 import type { LintReport, LintTier } from '../host/lint'
+import type {
+  WikiDocumentDetail,
+  WikiListRow,
+  WikiScope,
+  WikiSearchOptions,
+  WikiSearchResult,
+  WikiTagCenter,
+  WikiTagSummary,
+} from '../host/wiki-read'
+import type {
+  LegacyMigrationArchivePage,
+  LegacyMigrationArchiveStream,
+  LegacyMigrationDecisionRequest,
+  LegacyMigrationDecisionResult,
+  LegacyMigrationEntryDetail,
+  LegacyMigrationReopenRequest,
+  LegacyMigrationReopenResult,
+  LegacyMigrationReview,
+} from '../host/wiki-migration'
+import type {
+  BatchCommitResult,
+  BatchDocument,
+  WikiProposal,
+  WikiTagUnmergeResult,
+} from '../host/wiki-store'
 import type { Fetcher as SharedFetcher } from '../shared/wire'
 import {
   CARD_DELETE_URL,
@@ -30,14 +56,38 @@ import {
   SEARCH_STATUS_URL,
   STATUS_URL,
   TREE_URL,
+  WIKI_MIGRATION_DECIDE_URL,
+  WIKI_MIGRATION_REOPEN_URL,
+  WIKI_MIGRATION_URL,
+  WIKI_PROPOSAL_CONFIRM_URL,
+  WIKI_PROPOSAL_REJECT_URL,
+  WIKI_PROPOSALS_URL,
+  WIKI_SNAPSHOT_URL,
+  WIKI_TAG_CENTER_URL,
+  WIKI_TAG_MERGE_URL,
+  WIKI_TAG_UNMERGE_URL,
+  WIKI_TAG_UPDATE_URL,
+  WIKI_TAGS_URL,
   cardUrl,
   draftUrl,
   INDEX_REBUILD_URL,
   lintUrl,
   reportUrl,
   searchUrl,
+  wikiDocumentUrl,
+  wikiMigrationArchiveUrl,
+  wikiMigrationEntryUrl,
+  wikiPagesUrl,
+  wikiProposalUrl,
+  wikiSearchUrl,
 } from '../shared/wire'
 import {
+  parseLegacyMigrationArchivePage,
+  parseLegacyMigrationDecisionResult,
+  parseLegacyMigrationEntryDetail,
+  parseLegacyMigrationReopenResult,
+  parseLegacyMigrationReview,
+  parseBatchCommitResult,
   parseCardDocumentPayload,
   parseConfirmResult,
   parseDeleteResult,
@@ -46,12 +96,22 @@ import {
   parseLibraryTree,
   parseIndexBuild,
   parseLintReport,
+  parseModelSnapshot,
   parseReportDocument,
   parseReportList,
   parseRevertResult,
   parseSearchResult,
   parseSearchStatus,
   parseStatus,
+  parseWikiDocumentDetail,
+  parseWikiPages,
+  parseWikiProposal,
+  parseWikiProposalList,
+  parseWikiProposalRejected,
+  parseWikiSearchResult,
+  parseWikiTagCenter,
+  parseWikiTagUnmergeResult,
+  parseWikiTags,
 } from '../shared/parse'
 
 /** The `fetch` implementation this module calls, shared with the Host half. */
@@ -120,6 +180,113 @@ export interface HostApi {
    * @returns the deleted card, the cards that lost a reference, and the new count.
    */
   deleteCard(path: string): Promise<DeleteResult>
+  /** Read the v1 Wiki snapshot from disk. */
+  fetchWikiSnapshot(): Promise<ModelSnapshot>
+  /** Read the pending v1 Wiki proposals. */
+  fetchWikiProposals(): Promise<WikiProposal[]>
+  /**
+   * Read one pending v1 Wiki proposal.
+   * @param id - the proposal's batch id.
+   * @returns the proposal.
+   */
+  fetchWikiProposal(id: string): Promise<WikiProposal>
+  /**
+   * Confirm one pending v1 Wiki proposal into a committed batch.
+   * @param id - the proposal's batch id.
+   * @param confirmedAt - ISO time of confirmation.
+   * @param decisions - per-change decisions; key changes must each carry one.
+   * @param documents - optional revised after-images for modified changes.
+   * @returns the committed batch id and documents.
+   */
+  confirmWikiProposal(
+    id: string,
+    confirmedAt: string,
+    decisions?: readonly BatchDecision[],
+    documents?: readonly BatchDocument[],
+  ): Promise<BatchCommitResult>
+  /**
+   * Reject one pending v1 Wiki proposal into its durable rejected batch record.
+   * @param id - the proposal's batch id.
+   * @param decisions - optional per-change decisions to record.
+   * @returns the rejected batch record.
+   */
+  rejectWikiProposal(id: string, decisions?: readonly BatchDecision[]): Promise<ChangeBatchRecord>
+  /** Read active v1 tags with their knowledge-page status counts. */
+  fetchWikiTags(): Promise<WikiTagSummary[]>
+  /** Read tag center usage, merged history and merge suggestions. */
+  fetchWikiTagCenter(): Promise<WikiTagCenter>
+  /**
+   * Build a pending merge proposal for two active tags.
+   * @param keepTagId - the tag whose label and id stay.
+   * @param mergeTagId - the tag that becomes an alias and is merged away.
+   * @returns the pending proposal.
+   */
+  createWikiTagMerge(keepTagId: string, mergeTagId: string): Promise<WikiProposal>
+  /**
+   * Build a pending proposal that edits one active tag's label and aliases.
+   * @param tagId - the stable tag id.
+   * @param label - the new display label.
+   * @param aliases - the complete aliases list for the tag.
+   * @returns the pending proposal.
+   */
+  createWikiTagUpdate(tagId: string, label: string, aliases: readonly string[]): Promise<WikiProposal>
+  /**
+   * Build a pending unmerge proposal that restores a merged tag.
+   * @param mergeTagId - the currently merged tag to restore.
+   * @returns the pending reverse proposal and the pages left untouched.
+   */
+  createWikiTagUnmerge(mergeTagId: string): Promise<WikiTagUnmergeResult>
+  /**
+   * List v1 documents in a scope.
+   * @param scope - optional tag/status/kind scope; tags intersect.
+   * @returns the matching list rows.
+   */
+  fetchWikiPages(scope?: WikiScope): Promise<WikiListRow[]>
+  /**
+   * Search v1 documents.
+   * @param query - the query text.
+   * @param options - optional scope and formal-hit limit.
+   * @returns formal hits, candidates and the effective scope.
+   */
+  fetchWikiSearch(query: string, options?: WikiSearchOptions): Promise<WikiSearchResult>
+  /**
+   * Read one v1 document with its outgoing and incoming relations.
+   * @param id - the document's stable record id.
+   * @returns the document detail.
+   */
+  fetchWikiDocument(id: string): Promise<WikiDocumentDetail>
+  /** Read the legacy migration review overview. */
+  fetchWikiMigration(): Promise<LegacyMigrationReview>
+  /**
+   * Read one legacy migration entry with its original bodies.
+   * @param contentSha256 - the entry's content SHA-256.
+   * @returns the entry detail and its decision.
+   */
+  fetchWikiMigrationEntry(contentSha256: string): Promise<LegacyMigrationEntryDetail>
+  /**
+   * Read one verified page of an imported legacy archive stream.
+   * @param stream - drafts, recall_logs or task_memories.
+   * @param offset - zero-based row offset.
+   * @param limit - page size.
+   * @returns the stream, paging window and normalized rows.
+   */
+  fetchWikiMigrationArchive(
+    stream: LegacyMigrationArchiveStream,
+    offset: number,
+    limit: number,
+  ): Promise<LegacyMigrationArchivePage>
+  /**
+   * Record one explicit destination for a legacy migration entry.
+   * @param request - the entry hash, destination and optional merge target/time.
+   * @returns the recorded decision and any proposal or commit it produced.
+   */
+  decideWikiMigration(request: LegacyMigrationDecisionRequest): Promise<LegacyMigrationDecisionResult>
+  /**
+   * Undo one recorded destination so the entry returns to pending.
+   * @param request - the entry hash and optional reopen time.
+   * @returns the reopen time and whether a pending proposal was rejected.
+   */
+  reopenWikiMigration(request: LegacyMigrationReopenRequest): Promise<LegacyMigrationReopenResult>
 }
 
 /** The error message a failed response carries, when it carries one. */
@@ -150,7 +317,7 @@ export function createHostApi(fetcher: Fetcher): HostApi {
   async function get(url: string): Promise<unknown> {
     return request(url, { headers: { [GUARD_HEADER]: '1' } })
   }
-  async function send(url: string, body: Readonly<Record<string, string>>): Promise<unknown> {
+  async function send(url: string, body: unknown): Promise<unknown> {
     return request(url, {
       method: 'POST',
       headers: { [GUARD_HEADER]: '1', 'content-type': 'application/json' },
@@ -209,6 +376,77 @@ export function createHostApi(fetcher: Fetcher): HostApi {
     },
     async deleteCard(path) {
       return parseDeleteResult(await send(CARD_DELETE_URL, { path }))
+    },
+    async fetchWikiSnapshot() {
+      return parseModelSnapshot(await get(WIKI_SNAPSHOT_URL))
+    },
+    async fetchWikiProposals() {
+      return parseWikiProposalList(await get(WIKI_PROPOSALS_URL))
+    },
+    async fetchWikiProposal(id) {
+      return parseWikiProposal(await get(wikiProposalUrl(id)))
+    },
+    async confirmWikiProposal(id, confirmedAt, decisions, documents) {
+      return parseBatchCommitResult(await send(WIKI_PROPOSAL_CONFIRM_URL, {
+        id,
+        confirmed_at: confirmedAt,
+        ...(decisions === undefined ? {} : { decisions }),
+        ...(documents === undefined ? {} : { documents }),
+      }))
+    },
+    async rejectWikiProposal(id, decisions) {
+      return parseWikiProposalRejected(await send(
+        WIKI_PROPOSAL_REJECT_URL,
+        decisions === undefined ? { id } : { id, decisions },
+      ))
+    },
+    async fetchWikiTags() {
+      return parseWikiTags(await get(WIKI_TAGS_URL))
+    },
+    async fetchWikiTagCenter() {
+      return parseWikiTagCenter(await get(WIKI_TAG_CENTER_URL))
+    },
+    async createWikiTagMerge(keepTagId, mergeTagId) {
+      return parseWikiProposal(await send(WIKI_TAG_MERGE_URL, {
+        keep_tag_id: keepTagId,
+        merge_tag_id: mergeTagId,
+      }))
+    },
+    async createWikiTagUpdate(tagId, label, aliases) {
+      return parseWikiProposal(await send(WIKI_TAG_UPDATE_URL, {
+        tag_id: tagId,
+        label,
+        aliases: [...aliases],
+      }))
+    },
+    async createWikiTagUnmerge(mergeTagId) {
+      return parseWikiTagUnmergeResult(await send(WIKI_TAG_UNMERGE_URL, {
+        merge_tag_id: mergeTagId,
+      }))
+    },
+    async fetchWikiPages(scope) {
+      return parseWikiPages(await get(wikiPagesUrl(scope)))
+    },
+    async fetchWikiSearch(query, options) {
+      return parseWikiSearchResult(await get(wikiSearchUrl(query, options)))
+    },
+    async fetchWikiDocument(id) {
+      return parseWikiDocumentDetail(await get(wikiDocumentUrl(id)))
+    },
+    async fetchWikiMigration() {
+      return parseLegacyMigrationReview(await get(WIKI_MIGRATION_URL))
+    },
+    async fetchWikiMigrationEntry(contentSha256) {
+      return parseLegacyMigrationEntryDetail(await get(wikiMigrationEntryUrl(contentSha256)))
+    },
+    async fetchWikiMigrationArchive(stream, offset, limit) {
+      return parseLegacyMigrationArchivePage(await get(wikiMigrationArchiveUrl(stream, offset, limit)))
+    },
+    async decideWikiMigration(request) {
+      return parseLegacyMigrationDecisionResult(await send(WIKI_MIGRATION_DECIDE_URL, request))
+    },
+    async reopenWikiMigration(request) {
+      return parseLegacyMigrationReopenResult(await send(WIKI_MIGRATION_REOPEN_URL, request))
     },
   }
 }

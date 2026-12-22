@@ -1,16 +1,50 @@
 /** The Client's host API: the requests it builds and the failures it reports. */
 import { describe, expect, it } from 'vitest'
 import { createHostApi, type Fetcher } from '../src/client/host-api'
-import { CARD_DELETE_URL, DRAFT_CONFIRM_URL, GUARD_HEADER, INDEX_REBUILD_URL, ROUTE_PREFIX, cardUrl, draftUrl, lintUrl, reportUrl, searchUrl } from '../src/shared/wire'
+import {
+  CARD_DELETE_URL,
+  DRAFT_CONFIRM_URL,
+  GUARD_HEADER,
+  INDEX_REBUILD_URL,
+  ROUTE_PREFIX,
+  WIKI_MIGRATION_DECIDE_URL,
+  WIKI_MIGRATION_REOPEN_URL,
+  WIKI_MIGRATION_URL,
+  WIKI_PAGES_URL,
+  WIKI_PROPOSAL_CONFIRM_URL,
+  WIKI_PROPOSAL_REJECT_URL,
+  WIKI_PROPOSALS_URL,
+  WIKI_SEARCH_URL,
+  WIKI_SNAPSHOT_URL,
+  WIKI_TAG_CENTER_URL,
+  WIKI_TAG_MERGE_URL,
+  WIKI_TAG_UNMERGE_URL,
+  WIKI_TAG_UPDATE_URL,
+  WIKI_TAGS_URL,
+  cardUrl,
+  draftUrl,
+  lintUrl,
+  reportUrl,
+  searchUrl,
+  wikiDocumentUrl,
+  wikiMigrationArchiveUrl,
+  wikiMigrationEntryUrl,
+  wikiPagesUrl,
+  wikiProposalUrl,
+  wikiSearchUrl,
+} from '../src/shared/wire'
 
 /** One recorded call and the answers the stub gives per URL. */
 function stubFetcher(answers: Record<string, { ok: boolean; status: number; body: unknown }>): {
   readonly fetcher: Fetcher
   readonly calls: { url: string; headers: Record<string, string> }[]
+  readonly requests: { url: string; method: string | undefined; body: string | undefined }[]
 } {
   const calls: { url: string; headers: Record<string, string> }[] = []
+  const requests: { url: string; method: string | undefined; body: string | undefined }[] = []
   const fetcher: Fetcher = async (url, init) => {
     calls.push({ url, headers: init.headers ?? {} })
+    requests.push({ url, method: init.method, body: init.body })
     const answer = answers[url]
     if (answer === undefined) throw new Error(`unexpected request: ${url}`)
     return {
@@ -19,7 +53,7 @@ function stubFetcher(answers: Record<string, { ok: boolean; status: number; body
       json: async () => answer.body,
     }
   }
-  return { fetcher, calls }
+  return { fetcher, calls, requests }
 }
 
 /** One draft the host would send. */
@@ -60,6 +94,54 @@ const SEARCH = {
     matched: ['keyword', 'vector', 'rerank'],
     snippet: '三步法的第一步',
   }],
+}
+
+/** A v1 snapshot with one knowledge page. */
+const WIKI_SNAPSHOT = {
+  sourceManifests: [],
+  sourceSummaries: [],
+  knowledgePages: [{
+    schema_version: 1,
+    id: 'kp_01JABC',
+    record_type: 'knowledge_page',
+    title: '创造性判断',
+    status: 'available',
+    confidentiality: 'public',
+    scope: { jurisdictions: [], procedures: [] },
+    evidence: [{
+      id: 'ev_01JABC',
+      source_id: 'src_01JABC',
+      role: 'supports',
+      quote: '引文',
+      quote_sha256: 'sha256:x',
+      locator: { page: 1 },
+    }],
+    created_at: '2026-12-22T16:35:00+08:00',
+    updated_at: '2026-12-22T16:50:00+08:00',
+  }],
+  tagCatalog: { schema_version: 1, tags: [] },
+}
+
+/** One pending v1 proposal. */
+const WIKI_PROPOSAL = {
+  batch: {
+    schema_version: 1,
+    id: 'bt_01JABC',
+    status: 'pending',
+    kind: 'ingest',
+    confidentiality: 'public',
+    created_at: '2026-12-22T16:00:00+08:00',
+    changes: [{
+      id: 'chg_A',
+      action: 'create',
+      target_id: 'kp_01JABC',
+      risk: 'key',
+      before_sha256: null,
+      after_sha256: 'sha256:x',
+      reason: '新建',
+    }],
+  },
+  documents: [{ target_id: 'kp_01JABC', content: '---\nid: kp_01JABC\n---\n' }],
 }
 
 /** A tree payload with one branch and one card. */
@@ -223,6 +305,207 @@ describe('createHostApi', () => {
     expect(stub.calls[0]?.headers[GUARD_HEADER]).toBe('1')
   })
 
+  it('reads the v1 Wiki snapshot, proposal list and one proposal', async () => {
+    const url = wikiProposalUrl('bt_01JABC')
+    const stub = stubFetcher({
+      [WIKI_SNAPSHOT_URL]: { ok: true, status: 200, body: WIKI_SNAPSHOT },
+      [WIKI_PROPOSALS_URL]: { ok: true, status: 200, body: { proposals: [WIKI_PROPOSAL] } },
+      [url]: { ok: true, status: 200, body: WIKI_PROPOSAL },
+    })
+    const api = createHostApi(stub.fetcher)
+    const snapshot = await api.fetchWikiSnapshot()
+    expect(snapshot.knowledgePages[0]?.title).toBe('创造性判断')
+    await expect(api.fetchWikiProposals()).resolves.toEqual([WIKI_PROPOSAL])
+    await expect(api.fetchWikiProposal('bt_01JABC')).resolves.toEqual(WIKI_PROPOSAL)
+    expect(stub.calls.map(call => call.url)).toEqual([WIKI_SNAPSHOT_URL, WIKI_PROPOSALS_URL, url])
+    expect(stub.calls.every(call => call.headers[GUARD_HEADER] === '1')).toBe(true)
+    expect(wikiProposalUrl('bt_A/B')).toBe(`${ROUTE_PREFIX}/wiki/proposal?id=bt_A%2FB`)
+  })
+
+  it('builds scoped v1 read URLs and reads tags, pages, search and documents', async () => {
+    expect(wikiPagesUrl()).toBe(WIKI_PAGES_URL)
+    expect(wikiPagesUrl({ tags: ['tg_a', 'tg_b'], statuses: ['available'], kinds: ['knowledge_page'] }))
+      .toBe(`${WIKI_PAGES_URL}?tags=tg_a%2Ctg_b&statuses=available&kinds=knowledge_page`)
+    expect(wikiPagesUrl({ tags: [], statuses: [], kinds: [] })).toBe(WIKI_PAGES_URL)
+    expect(wikiSearchUrl('三步法'))
+      .toBe(`${WIKI_SEARCH_URL}?q=%E4%B8%89%E6%AD%A5%E6%B3%95`)
+    expect(wikiSearchUrl('三步法', { tags: ['tg_a'], limit: 5 }))
+      .toBe(`${WIKI_SEARCH_URL}?q=%E4%B8%89%E6%AD%A5%E6%B3%95&tags=tg_a&limit=5`)
+
+    const tag = {
+      id: 'tg_creative',
+      label: '创造性',
+      aliases: ['创造性判断'],
+      counts: { draft: 0, available: 1, needs_review: 0, superseded: 0, archived: 0 },
+    }
+    const row = {
+      id: 'kp_01JABC',
+      record_type: 'knowledge_page',
+      title: '创造性判断',
+      status: 'available',
+      tags: ['tg_creative'],
+      updated_at: '2026-12-22T16:50:00+08:00',
+      summary: '判断显而易见需要依次核对三步法。',
+    }
+    const search = {
+      query: '三步法',
+      scope: { tags: ['tg_creative'], statuses: ['available'], kinds: ['knowledge_page'] },
+      hits: [{ ...row, matched: ['title'], snippet: '片段' }],
+      candidates: [],
+      candidate_count: 0,
+    }
+    const detail = {
+      document: { record: WIKI_SNAPSHOT.knowledgePages[0], body: '# 创造性判断\n' },
+      relations: { outgoing: [], incoming: [] },
+    }
+    const pagesUrl = wikiPagesUrl({ tags: ['tg_creative'] })
+    const searchUrlValue = wikiSearchUrl('三步法', { tags: ['tg_creative'], limit: 3 })
+    const detailUrl = wikiDocumentUrl('kp_01JABC')
+    expect(detailUrl).toBe(`${ROUTE_PREFIX}/wiki/document?id=kp_01JABC`)
+    const stub = stubFetcher({
+      [WIKI_TAGS_URL]: { ok: true, status: 200, body: { tags: [tag] } },
+      [pagesUrl]: { ok: true, status: 200, body: { pages: [row] } },
+      [searchUrlValue]: { ok: true, status: 200, body: search },
+      [detailUrl]: { ok: true, status: 200, body: detail },
+    })
+    const api = createHostApi(stub.fetcher)
+    await expect(api.fetchWikiTags()).resolves.toEqual([tag])
+    await expect(api.fetchWikiPages({ tags: ['tg_creative'] })).resolves.toEqual([row])
+    await expect(api.fetchWikiSearch('三步法', { tags: ['tg_creative'], limit: 3 })).resolves.toEqual(search)
+    const document = await api.fetchWikiDocument('kp_01JABC')
+    expect(document.document.body).toContain('创造性判断')
+    expect(stub.calls.map(call => call.url)).toEqual([WIKI_TAGS_URL, pagesUrl, searchUrlValue, detailUrl])
+    expect(stub.calls.every(call => call.headers[GUARD_HEADER] === '1')).toBe(true)
+  })
+
+  it('reads the tag center and creates pending tag merge and unmerge proposals', async () => {
+    expect(WIKI_TAG_CENTER_URL).toBe(`${ROUTE_PREFIX}/wiki/tag-center`)
+    expect(WIKI_TAG_MERGE_URL).toBe(`${ROUTE_PREFIX}/wiki/tag/merge`)
+    expect(WIKI_TAG_UPDATE_URL).toBe(`${ROUTE_PREFIX}/wiki/tag/update`)
+    expect(WIKI_TAG_UNMERGE_URL).toBe(`${ROUTE_PREFIX}/wiki/tag/unmerge`)
+    const row = {
+      id: 'kp_01JABC',
+      record_type: 'knowledge_page',
+      title: '创造性判断',
+      status: 'available',
+      tags: ['tg_creative'],
+      updated_at: '2026-12-22T16:50:00+08:00',
+      summary: '摘要',
+    }
+    const tagCenter = {
+      tags: [{
+        id: 'tg_creative',
+        label: '创造性',
+        aliases: ['创造性判断'],
+        counts: { draft: 0, available: 1, needs_review: 0, superseded: 0, archived: 0 },
+        page_count: 1,
+        source_count: 0,
+        recent_used_at: '2026-12-22T16:50:00+08:00',
+        sample_pages: [row],
+      }],
+      merged: [{
+        id: 'tg_old',
+        label: '旧创造',
+        aliases: [],
+        merged_into: 'tg_creative',
+        merged_into_label: '创造性',
+        merged_at: '2026-12-22T17:00:00+08:00',
+      }],
+      suggestions: [{ tag_ids: ['tg_creative', 'tg_old'], reason: 'label_contains', shared_pages: 0 }],
+    }
+    const unmerged = {
+      proposal: WIKI_PROPOSAL,
+      skipped: [{ target_id: 'kp_01JABC', reason: 'modified_after_merge' }],
+    }
+    const stub = stubFetcher({
+      [WIKI_TAG_CENTER_URL]: { ok: true, status: 200, body: tagCenter },
+      [WIKI_TAG_MERGE_URL]: { ok: true, status: 200, body: WIKI_PROPOSAL },
+      [WIKI_TAG_UPDATE_URL]: { ok: true, status: 200, body: WIKI_PROPOSAL },
+      [WIKI_TAG_UNMERGE_URL]: { ok: true, status: 200, body: unmerged },
+    })
+    const api = createHostApi(stub.fetcher)
+    await expect(api.fetchWikiTagCenter()).resolves.toEqual(tagCenter)
+    await expect(api.createWikiTagMerge('tg_creative', 'tg_old')).resolves.toEqual(WIKI_PROPOSAL)
+    await expect(api.createWikiTagUpdate('tg_creative', '创造性', ['旧创造'])).resolves.toEqual(WIKI_PROPOSAL)
+    await expect(api.createWikiTagUnmerge('tg_old')).resolves.toEqual(unmerged)
+    expect(stub.calls.map(call => call.url)).toEqual([
+      WIKI_TAG_CENTER_URL, WIKI_TAG_MERGE_URL, WIKI_TAG_UPDATE_URL, WIKI_TAG_UNMERGE_URL,
+    ])
+    expect(stub.calls.every(call => call.headers[GUARD_HEADER] === '1')).toBe(true)
+    expect(stub.requests[1]).toEqual({
+      url: WIKI_TAG_MERGE_URL,
+      method: 'POST',
+      body: JSON.stringify({ keep_tag_id: 'tg_creative', merge_tag_id: 'tg_old' }),
+    })
+    expect(stub.requests[2]).toEqual({
+      url: WIKI_TAG_UPDATE_URL,
+      method: 'POST',
+      body: JSON.stringify({ tag_id: 'tg_creative', label: '创造性', aliases: ['旧创造'] }),
+    })
+    expect(stub.requests[3]).toEqual({
+      url: WIKI_TAG_UNMERGE_URL,
+      method: 'POST',
+      body: JSON.stringify({ merge_tag_id: 'tg_old' }),
+    })
+  })
+
+  it('confirms a pending v1 proposal with decisions and optional revised documents', async () => {
+    const committed = { batch_id: 'bt_01JABC', documents: [{ target_id: 'kp_01JABC', path: 'Wiki/pages/kp_01JABC.md', revision_id: 'rev_1' }] }
+    const stub = stubFetcher({
+      [WIKI_PROPOSAL_CONFIRM_URL]: { ok: true, status: 200, body: committed },
+    })
+    const api = createHostApi(stub.fetcher)
+    const decisions = [{ change_id: 'chg_A', decision: 'accepted' as const, decided_at: '2026-12-22T17:00:00+08:00' }]
+    await expect(api.confirmWikiProposal('bt_01JABC', '2026-12-22T17:01:00+08:00', decisions))
+      .resolves.toEqual(committed)
+    await expect(api.confirmWikiProposal('bt_01JABC', '2026-12-22T17:01:00+08:00'))
+      .resolves.toEqual(committed)
+    expect(stub.requests).toEqual([
+      {
+        url: WIKI_PROPOSAL_CONFIRM_URL,
+        method: 'POST',
+        body: JSON.stringify({ id: 'bt_01JABC', confirmed_at: '2026-12-22T17:01:00+08:00', decisions }),
+      },
+      {
+        url: WIKI_PROPOSAL_CONFIRM_URL,
+        method: 'POST',
+        body: JSON.stringify({ id: 'bt_01JABC', confirmed_at: '2026-12-22T17:01:00+08:00' }),
+      },
+    ])
+    expect(stub.calls.every(call => call.headers[GUARD_HEADER] === '1')).toBe(true)
+  })
+
+  it('confirms a pending proposal with revised documents when given', async () => {
+    const committed = { batch_id: 'bt_01JABC', documents: [] }
+    const stub = stubFetcher({
+      [WIKI_PROPOSAL_CONFIRM_URL]: { ok: true, status: 200, body: committed },
+    })
+    const api = createHostApi(stub.fetcher)
+    const documents = [{ target_id: 'kp_01JABC', content: '---\nid: kp_01JABC\n---\n改后\n' }]
+    await api.confirmWikiProposal('bt_01JABC', '2026-12-22T17:01:00+08:00', undefined, documents)
+    expect(stub.requests[0]?.body).toBe(JSON.stringify({
+      id: 'bt_01JABC',
+      confirmed_at: '2026-12-22T17:01:00+08:00',
+      documents,
+    }))
+  })
+
+  it('rejects a pending v1 proposal with and without decisions', async () => {
+    const rejected = { ...WIKI_PROPOSAL.batch, status: 'rejected' }
+    const stub = stubFetcher({
+      [WIKI_PROPOSAL_REJECT_URL]: { ok: true, status: 200, body: { batch: rejected } },
+    })
+    const api = createHostApi(stub.fetcher)
+    const decisions = [{ change_id: 'chg_A', decision: 'rejected' as const, decided_at: '2026-12-22T17:00:00+08:00' }]
+    await expect(api.rejectWikiProposal('bt_01JABC', decisions)).resolves.toEqual(rejected)
+    await expect(api.rejectWikiProposal('bt_01JABC')).resolves.toEqual(rejected)
+    expect(stub.requests).toEqual([
+      { url: WIKI_PROPOSAL_REJECT_URL, method: 'POST', body: JSON.stringify({ id: 'bt_01JABC', decisions }) },
+      { url: WIKI_PROPOSAL_REJECT_URL, method: 'POST', body: JSON.stringify({ id: 'bt_01JABC' }) },
+    ])
+    expect(stub.calls.every(call => call.headers[GUARD_HEADER] === '1')).toBe(true)
+  })
+
   it('reports a write the host refuses', async () => {
     const stub = stubFetcher({
       [DRAFT_CONFIRM_URL]: { ok: false, status: 400, body: { error: 'draft abc is pending, not confirmed' } },
@@ -244,6 +527,107 @@ describe('createHostApi', () => {
   it('falls back to the status line when the failure body carries no error text', async () => {
     const stub = stubFetcher({ [`${ROUTE_PREFIX}/status`]: { ok: false, status: 502, body: {} } })
     await expect(createHostApi(stub.fetcher).fetchStatus()).rejects.toThrow('HTTP 502')
+  })
+
+  it('reads migration review data, posts one migration decision and reopens it', async () => {
+    const hash = `sha256:${'a'.repeat(64)}`
+    const review = {
+      source_batch: 'mig_123',
+      imported_at: '2026-12-22T16:00:00+08:00',
+      generated_at: '2026-12-22T16:00:00+08:00',
+      total: 1,
+      pending: 1,
+      decided: 0,
+      deferred: 0,
+      warnings: [],
+      tag_groups: [],
+      source_groups: [],
+      entries: [{
+        content_sha256: hash,
+        title: '旧经验',
+        tags: [],
+        flags: [],
+        hit_count: 0,
+        cited_count: 0,
+        last_used_at: null,
+        latest_updated_at: '2026-12-22T16:00:00+08:00',
+        original_count: 1,
+        databases: ['wb'],
+        kind_codes: ['note'],
+        file_links: [],
+        card_statuses: [],
+        decision: null,
+      }],
+    }
+    const detail = {
+      source_batch: 'mig_123',
+      entry: {
+        content_sha256: hash,
+        title: '旧经验',
+        tags: [],
+        originals: [],
+        flags: [],
+        hit_count: 0,
+        cited_count: 0,
+        last_used_at: null,
+        latest_updated_at: '2026-12-22T16:00:00+08:00',
+        review_state: 'pending',
+      },
+      decision: null,
+      proposal_pending: false,
+      reopenable: false,
+    }
+    const result = {
+      decision: {
+        content_sha256: hash,
+        destination: 'defer',
+        decided_at: '2026-12-22T16:00:00+08:00',
+      },
+    }
+    const reopened = {
+      content_sha256: hash,
+      reopened_at: '2026-12-22T16:30:00+08:00',
+      rejected_proposal: true,
+    }
+    const archivePage = {
+      source_batch: 'mig_123',
+      stream: 'drafts',
+      total: 1,
+      offset: 0,
+      limit: 25,
+      rows: [{ database: 'wb-a', id: 'd1', headline: 'h', meta: 'm', body: 'b', raw: '{}' }],
+    }
+    const archiveUrl = wikiMigrationArchiveUrl('drafts', 0, 25)
+    const stub = stubFetcher({
+      [WIKI_MIGRATION_URL]: { ok: true, status: 200, body: review },
+      [wikiMigrationEntryUrl(hash)]: { ok: true, status: 200, body: detail },
+      [WIKI_MIGRATION_DECIDE_URL]: { ok: true, status: 200, body: result },
+      [WIKI_MIGRATION_REOPEN_URL]: { ok: true, status: 200, body: reopened },
+      [archiveUrl]: { ok: true, status: 200, body: archivePage },
+    })
+    const api = createHostApi(stub.fetcher)
+    await expect(api.fetchWikiMigration()).resolves.toEqual(review)
+    await expect(api.fetchWikiMigrationEntry(hash)).resolves.toEqual(detail)
+    await expect(api.decideWikiMigration({ content_sha256: hash, destination: 'defer' })).resolves.toEqual(result)
+    await expect(api.reopenWikiMigration({ content_sha256: hash })).resolves.toEqual(reopened)
+    await expect(api.fetchWikiMigrationArchive('drafts', 0, 25)).resolves.toEqual(archivePage)
+    expect(stub.calls.map(call => call.url)).toEqual([
+      WIKI_MIGRATION_URL,
+      wikiMigrationEntryUrl(hash),
+      WIKI_MIGRATION_DECIDE_URL,
+      WIKI_MIGRATION_REOPEN_URL,
+      archiveUrl,
+    ])
+    expect(stub.requests[2]).toEqual({
+      url: WIKI_MIGRATION_DECIDE_URL,
+      method: 'POST',
+      body: JSON.stringify({ content_sha256: hash, destination: 'defer' }),
+    })
+    expect(stub.requests[3]).toEqual({
+      url: WIKI_MIGRATION_REOPEN_URL,
+      method: 'POST',
+      body: JSON.stringify({ content_sha256: hash }),
+    })
   })
 
   it('fails when a successful response is not JSON', async () => {

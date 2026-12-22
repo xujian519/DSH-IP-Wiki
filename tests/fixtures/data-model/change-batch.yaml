@@ -1,0 +1,22 @@
+schema_version: 1
+id: bt_01JABC
+status: committed
+kind: ingest
+source_ids: [src_01JABC]
+schema_snapshot: schema-v1
+confidentiality: public
+created_at: "2026-12-22T16:45:00+08:00"
+confirmed_at: "2026-12-22T16:50:00+08:00"
+changes:
+  - id: chg_01JABC
+    action: create
+    target_id: kp_01JABC
+    risk: key
+    before_sha256: null
+    after_sha256: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    reason: 从新材料建立创造性判断主题页
+decisions:
+  - change_id: chg_01JABC
+    decision: accepted
+    decided_at: "2026-12-22T16:50:00+08:00"
+    note: 已核对引文和适用范围

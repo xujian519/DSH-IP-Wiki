@@ -115,6 +115,7 @@ describe('apply', () => {
     expect(stub.routes[0]?.path).toBe(ROUTE_PREFIX)
     expect(stub.tools.map(tool => tool.name)).toEqual([
       'ip_wiki_search', 'ip_wiki_get', 'ip_wiki_cite', 'ip_wiki_draft', 'ip_wiki_review', 'ip_wiki_confirm', 'ip_wiki_lint',
+      'ip_wiki_v1_search', 'ip_wiki_v1_read', 'ip_wiki_v1_propose', 'ip_wiki_v1_review',
     ])
     expect(stub.sections).toHaveLength(1)
     expect(stub.sections[0]).toMatchObject({
@@ -139,6 +140,10 @@ describe('apply', () => {
       'tool:ip_wiki_review',
       'tool:ip_wiki_confirm',
       'tool:ip_wiki_lint',
+      'tool:ip_wiki_v1_search',
+      'tool:ip_wiki_v1_read',
+      'tool:ip_wiki_v1_propose',
+      'tool:ip_wiki_v1_review',
       'guidance',
     ])
     await fixture.dispose()
@@ -216,6 +221,72 @@ describe('apply', () => {
     await fixture.dispose()
   })
 
+  it('wires the v1 wiki routes through the handler it registered', async () => {
+    const fixture = await makeLibrary()
+    const stub = stubContext()
+    apply(stub.ctx, { libraryRoot: fixture.root })
+    const handler = stub.routes[0]?.handler as (req: IncomingMessage, res: ServerResponse) => Promise<void>
+    const answers: unknown[] = []
+    const res = {
+      writeHead: () => {},
+      end: (body: string) => { answers.push(JSON.parse(body) as unknown) },
+    } as unknown as ServerResponse
+    const request = (method: string, url: string, body = ''): IncomingMessage => ({
+      headers: { [GUARD_HEADER]: '1' },
+      method,
+      url,
+      [Symbol.asyncIterator]: async function* requestBody() { if (body !== '') yield body },
+    } as unknown as IncomingMessage)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/snapshot'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/proposals'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/proposal?id=missing'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/proposal', '{"batch":{},"documents":[]}'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/proposal/confirm', '{"id":"bt_missing","confirmed_at":"2026-12-22T16:50:00+08:00"}'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/proposal/reject', '{"id":"bt_missing"}'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/tags'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/pages'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/search?q=x'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/document?id=kp_missing'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/tag-center'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/tag/merge', '{"keep_tag_id":"tg_missing","merge_tag_id":"tg_b"}'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/tag/update', '{"tag_id":"tg_missing","label":"新名","aliases":[]}'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/tag/unmerge', '{"merge_tag_id":"tg_missing"}'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/migration'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/migration/entry?sha=sha256:missing'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/migration/decide', '{"content_sha256":"sha256:missing","destination":"defer"}'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/migration/reopen', '{"content_sha256":"sha256:missing"}'), res)
+    await handler(request('GET', '/dsh-ip-wiki/wiki/migration/archive?stream=drafts'), res)
+    expect(answers[0]).toEqual({ sourceManifests: [], sourceSummaries: [], knowledgePages: [], tagCatalog: { schema_version: 1, tags: [] } })
+    expect(answers[1]).toEqual({ proposals: [] })
+    expect(answers[2]).toEqual({ error: 'no proposal missing' })
+    expect((answers[3] as { issues: Array<{ code: string }> }).issues.map(item => item.code)).toContain('schema-invalid')
+    expect((answers[4] as { issues: Array<{ code: string }> }).issues.map(item => item.code)).toContain('proposal-not-found')
+    expect((answers[5] as { issues: Array<{ code: string }> }).issues.map(item => item.code)).toContain('proposal-not-found')
+    expect(answers[6]).toEqual({ tags: [] })
+    expect(answers[7]).toEqual({ pages: [] })
+    expect(answers[8]).toEqual({
+      query: 'x',
+      scope: { tags: [], statuses: ['available'], kinds: ['knowledge_page'] },
+      hits: [],
+      candidates: [],
+      candidate_count: 0,
+    })
+    expect(answers[9]).toEqual({ error: 'no document kp_missing' })
+    expect(answers[10]).toEqual({ tags: [], merged: [], suggestions: [] })
+    expect((answers[11] as { issues: Array<{ code: string }> }).issues.map(item => item.code))
+      .toContain('tag-merge-invalid')
+    expect((answers[12] as { issues: Array<{ code: string }> }).issues.map(item => item.code))
+      .toContain('tag-update-invalid')
+    expect((answers[13] as { issues: Array<{ code: string }> }).issues.map(item => item.code))
+      .toContain('tag-unmerge-invalid')
+    expect(answers[14]).toEqual({ error: '尚未导入迁移清单' })
+    expect(answers[15]).toEqual({ error: 'no migration entry sha256:missing' })
+    expect(answers[16]).toEqual({ error: '尚未导入迁移清单' })
+    expect(answers[17]).toEqual({ error: '尚未导入迁移清单' })
+    expect(answers[18]).toEqual({ error: '尚未导入迁移清单' })
+    await fixture.dispose()
+  })
+
   it('fails loud when the composition has no Web server', () => {
     expect(() => { apply(stubContext({ omit: ['webServer'] }).ctx, { libraryRoot: '/lib' }) })
       .toThrow(/no "webServer"/u)
@@ -243,5 +314,6 @@ describe('guidance', () => {
     expect(text).toContain('概念卡')
     expect(text).toContain('草稿')
     expect(text).toContain('IP 知识库')
+    expect(text).toContain('ip_wiki_v1_propose')
   })
 })

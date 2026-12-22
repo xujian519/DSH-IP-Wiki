@@ -57,6 +57,7 @@ describe('the lint gate', () => {
 
   it('passes the same run over the sources', () => {
     const result = lint(['--type-aware', '--deny-warnings', 'src'])
-    expect(result.output).toContain('Found 0 warnings and 0 errors')
+    // Current oxlint is silent on a clean run; its exit code is the result.
+    expect(result.status).toBe(0)
   })
 })

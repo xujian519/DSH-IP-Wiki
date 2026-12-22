@@ -58,6 +58,48 @@ function routeDeps(root: string): RouteDeps {
       if (path === 'boom.md') throw new Error('dsh-ip-wiki: cannot delete boom.md: there is no card at that path')
       return { path, title: '被删的卡', stripped: ['cards/rule/kept.md'], totalCards: 1 }
     },
+    wiki: {
+      snapshot: async () => ({
+        sourceManifests: [],
+        sourceSummaries: [],
+        knowledgePages: [],
+        tagCatalog: { schema_version: 1, tags: [] },
+      }),
+      listProposals: async () => [],
+      readProposal: async () => undefined,
+      createProposal: async () => {
+        throw 'wiki create exploded'
+      },
+      confirmProposal: async () => {
+        throw 'wiki confirm exploded'
+      },
+      rejectProposal: async () => {
+        throw 'wiki reject exploded'
+      },
+      tags: async () => [],
+      tagCenter: async () => ({ tags: [], merged: [], suggestions: [] }),
+      createTagMerge: async () => {
+        throw 'wiki merge exploded'
+      },
+      createTagUpdate: async () => {
+        throw 'wiki tag update exploded'
+      },
+      createTagUnmerge: async () => {
+        throw 'wiki unmerge exploded'
+      },
+      pages: async () => [],
+      search: async () => ({ query: '', scope: { tags: [], statuses: [], kinds: [] }, hits: [], candidates: [], candidate_count: 0 }),
+      document: async () => undefined,
+      migration: async () => undefined,
+      migrationEntry: async () => undefined,
+      migrationArchive: async () => undefined,
+      decideMigration: async () => {
+        throw 'wiki migration exploded'
+      },
+      reopenMigration: async () => {
+        throw 'wiki migration reopen exploded'
+      },
+    },
   }
 }
 
@@ -231,6 +273,14 @@ describe('the routes', () => {
   it('answers a path outside the prefix as an unknown route', async () => {
     const response = await call('/elsewhere/status')
     expect(response.status).toBe(404)
+  })
+
+  it('reports a plain string error from a v1 wiki dependency', async () => {
+    const response = await post('/dsh-ip-wiki/wiki/proposal', {
+      batch: {},
+      documents: [],
+    })
+    expect(response).toEqual({ status: 400, body: { error: 'wiki create exploded' } })
   })
 
   it('answers the search route', async () => {

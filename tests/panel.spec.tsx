@@ -313,6 +313,65 @@ function stubApi(options: {
       if (options.failDelete !== undefined) throw new Error(options.failDelete)
       return { path, title: CARD_A.title, stripped: [CARD_B.path], totalCards: 1 }
     },
+    async fetchWikiSnapshot() {
+      return {
+        sourceManifests: [],
+        sourceSummaries: [],
+        knowledgePages: [],
+        tagCatalog: { schema_version: 1 as const, tags: [] },
+      }
+    },
+    async fetchWikiProposals() {
+      return []
+    },
+    async fetchWikiProposal() {
+      throw new Error('unused in panel tests')
+    },
+    async confirmWikiProposal() {
+      throw new Error('unused in panel tests')
+    },
+    async rejectWikiProposal() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiTags() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiTagCenter() {
+      throw new Error('unused in panel tests')
+    },
+    async createWikiTagMerge() {
+      throw new Error('unused in panel tests')
+    },
+    async createWikiTagUpdate() {
+      throw new Error('unused in panel tests')
+    },
+    async createWikiTagUnmerge() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiPages() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiSearch() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiDocument() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiMigration() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiMigrationEntry() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiMigrationArchive() {
+      throw new Error('unused in panel tests')
+    },
+    async decideWikiMigration() {
+      throw new Error('unused in panel tests')
+    },
+    async reopenWikiMigration() {
+      throw new Error('unused in panel tests')
+    },
   }
 }
 

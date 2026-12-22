@@ -33,7 +33,108 @@ import {
 import { rebuildIndex } from './host/index-file'
 import { asTier, readLintReport, type LintTier } from './host/lint'
 import { ipWikiTools, type ToolRegistryLike } from './host/tools'
+import { ipWikiV1Tools } from './host/wiki-tools'
+import * as wikiMigration from './host/wiki-migration'
+import * as wikiRead from './host/wiki-read'
+import * as wikiStore from './host/wiki-store'
 import { missingService } from './missing-service'
+
+export { currentSchemaSnapshot } from './host/record-runtime'
+export {
+  WikiStoreValidationError,
+  commitWikiBatch,
+  confirmWikiProposal,
+  createTagMergeProposal,
+  createTagUnmergeProposal,
+  createTagUpdateProposal,
+  createWikiProposal,
+  createWikiProposalFromDraft,
+  listWikiProposals,
+  readWikiProposal,
+  readWikiSnapshot,
+  recoverPendingBatchCommits,
+  rejectWikiProposal,
+  revisionIdFor,
+  type BatchCommitResult,
+  type BatchDocument,
+  type CommitBatchRequest,
+  type CommittedDocument,
+  type ConfirmWikiProposalRequest,
+  type RejectWikiProposalRequest,
+  type WikiProposal,
+  type WikiProposalChangeDraft,
+  type WikiProposalDraft,
+  type WikiProposalRequest,
+  type WikiStoreIssue,
+  type WikiTagMergeRequest,
+  type WikiTagUnmergeRequest,
+  type WikiTagUpdateRequest,
+  type WikiTagUnmergeResult,
+  type WikiTagUnmergeSkip,
+  type WikiTagUnmergeSkipReason,
+} from './host/wiki-store'
+export type { BatchDecision, ChangeBatchRecord } from './host/data-model'
+export {
+  listWikiDocuments,
+  readWikiDocument,
+  readWikiLibrary,
+  searchWikiDocuments,
+  wikiRelations,
+  wikiTagCenter,
+  wikiTagSummaries,
+  type WikiDocumentDetail,
+  type WikiDocumentRecord,
+  type WikiEffectiveScope,
+  type WikiLibrary,
+  type WikiListRow,
+  type WikiMatchField,
+  type WikiRecordKind,
+  type WikiRecordRef,
+  type WikiRelationView,
+  type WikiRelations,
+  type WikiScope,
+  type WikiSearchHit,
+  type WikiSearchOptions,
+  type WikiSearchResult,
+  type WikiTagCenter,
+  type WikiTagCenterTag,
+  type WikiTagMergeReason,
+  type WikiTagMergeSuggestion,
+  type WikiTagSummary,
+  type WikiMergedTagSummary,
+} from './host/wiki-read'
+export {
+  WikiMigrationError,
+  decideLegacyMigrationEntry,
+  exportLegacyMigrationArchive,
+  importLegacyMigrationArchive,
+  importLegacyMigrationInventory,
+  readLegacyMigrationArchivePage,
+  readLegacyMigrationEntry,
+  readLegacyMigrationReview,
+  reopenLegacyMigrationEntry,
+  type LegacyMigrationArchiveBrowseRow,
+  type LegacyMigrationArchiveExportResult,
+  type LegacyMigrationArchiveImportResult,
+  type LegacyMigrationArchivePage,
+  type LegacyMigrationArchivePageOptions,
+  type LegacyMigrationArchiveStream,
+  type LegacyMigrationArchiveSummary,
+  type LegacyMigrationDecision,
+  type LegacyMigrationDecisionRequest,
+  type LegacyMigrationDecisionResult,
+  type LegacyMigrationDestination,
+  type LegacyMigrationEntryDetail,
+  type LegacyMigrationEntrySummary,
+  type LegacyMigrationFileLinkSummary,
+  type LegacyMigrationImportResult,
+  type LegacyMigrationReopenRequest,
+  type LegacyMigrationReopenResult,
+  type LegacyMigrationReview,
+  type LegacyMigrationSourceGroup,
+  type LegacyMigrationTagGroup,
+  type StoredLegacyMigrationInventory,
+} from './host/wiki-migration'
 
 /** Plugin name, as the Loader entry and diagnostics spell it. */
 export const name = 'dsh-ip-wiki'
@@ -145,6 +246,27 @@ export function apply(ctx: Context, config: Config = {}): void {
           revert: (id) => revertDraft(root, id),
         },
         deleteCard: (path) => deleteCard(root, path),
+        wiki: {
+          snapshot: () => wikiStore.readWikiSnapshot(root),
+          listProposals: () => wikiStore.listWikiProposals(root),
+          readProposal: (id) => wikiStore.readWikiProposal(root, id),
+          createProposal: (request) => wikiStore.createWikiProposal(root, request),
+          confirmProposal: (id, request) => wikiStore.confirmWikiProposal(root, id, request),
+          rejectProposal: (id, request) => wikiStore.rejectWikiProposal(root, id, request),
+          tags: async () => wikiRead.wikiTagSummaries((await wikiRead.readWikiLibrary(root)).snapshot),
+          tagCenter: async () => wikiRead.wikiTagCenter(await wikiRead.readWikiLibrary(root)),
+          createTagMerge: (request) => wikiStore.createTagMergeProposal(root, request),
+          createTagUpdate: (request) => wikiStore.createTagUpdateProposal(root, request),
+          createTagUnmerge: (request) => wikiStore.createTagUnmergeProposal(root, request),
+          pages: async (scope) => wikiRead.listWikiDocuments(await wikiRead.readWikiLibrary(root), scope),
+          search: async (query, options) => wikiRead.searchWikiDocuments(await wikiRead.readWikiLibrary(root), query, options),
+          document: async (id) => wikiRead.readWikiDocument(await wikiRead.readWikiLibrary(root), id),
+          migration: () => wikiMigration.readLegacyMigrationReview(root),
+          migrationEntry: (sha) => wikiMigration.readLegacyMigrationEntry(root, sha),
+          migrationArchive: (stream, options) => wikiMigration.readLegacyMigrationArchivePage(root, stream, options),
+          decideMigration: (request) => wikiMigration.decideLegacyMigrationEntry(root, request),
+          reopenMigration: (request) => wikiMigration.reopenLegacyMigrationEntry(root, request),
+        },
       }),
     }),
     'dsh-ip-wiki: library routes',
@@ -152,8 +274,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.effect(
     () => {
       const failOn = asTier(config.lintFailOn, 'warning')
-      const disposers = ipWikiTools({ libraryRoot: root, search, sourcePolicy: config.sourcePolicy, lintFailOn: failOn })
-        .map(tool => tools.register(tool))
+      const disposers = [
+        ...ipWikiTools({ libraryRoot: root, search, sourcePolicy: config.sourcePolicy, lintFailOn: failOn }),
+        ...ipWikiV1Tools({ libraryRoot: root }),
+      ].map(tool => tools.register(tool))
       return () => { for (const dispose of disposers) dispose() }
     },
     'dsh-ip-wiki: retrieval tools',

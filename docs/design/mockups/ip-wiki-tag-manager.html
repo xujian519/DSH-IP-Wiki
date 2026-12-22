@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IP 知识库 · 标签中心原型</title>
+  <style>
+    :root {
+      --canvas: #ebe7dc; --paper: #faf8f1; --paper-strong: #fffdf7; --paper-muted: #f0ece1;
+      --ink: #17221e; --ink-soft: #4f5d56; --ink-faint: #7f8a83;
+      --line: #dcd6c8; --line-strong: #c9c2b3; --jade: #185747; --jade-deep: #12463a; --jade-pale: #dce8e2;
+      --amber: #aa6c22; --amber-pale: #f4e6d0; --rose: #a34a40; --rose-pale: #f6e3df;
+      --sans: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
+      --latin: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --shadow: 0 20px 70px rgba(42,48,42,0.13), 0 2px 8px rgba(42,48,42,0.06);
+    }
+    * { box-sizing: border-box; }
+    html { min-width: 320px; background: var(--canvas); }
+    body { margin: 0; min-height: 100vh; color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; background: radial-gradient(circle at 7% 6%, rgba(24,87,71,0.1), transparent 29rem), radial-gradient(circle at 94% 88%, rgba(179,107,32,0.07), transparent 28rem), var(--canvas); }
+    button, input { font: inherit; } button { color: inherit; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    .proto-bar { width: min(1380px, calc(100% - 32px)); min-height: 40px; margin: 16px auto 10px; padding: 0 4px; display: flex; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 12px; }
+    .proto-title { color: var(--ink); font-weight: 650; letter-spacing: 0.02em; }
+    .proto-note { padding-left: 12px; border-left: 1px solid rgba(23,34,30,0.22); }
+    .proto-spacer { flex: 1; }
+    .proto-controls { display: flex; align-items: center; gap: 8px; }
+    .segmented { display: inline-flex; padding: 3px; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(255,253,247,0.62); }
+    .segmented button { padding: 6px 11px; border: 0; border-radius: 999px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
+    .segmented button[aria-pressed="true"] { background: var(--jade); color: #f7f5ed; box-shadow: 0 1px 4px rgba(18,70,58,0.23); }
+    .app-shell { position: relative; width: min(1380px, calc(100% - 32px)); height: 866px; margin: 0 auto 28px; overflow: hidden; border: 1px solid rgba(92,98,89,0.22); border-radius: 22px; background: var(--paper); box-shadow: var(--shadow); }
+    .app-header { height: 64px; display: flex; align-items: center; gap: 18px; padding: 0 26px; border-bottom: 1px solid var(--line); background: rgba(250,248,241,0.97); }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 172px; }
+    .brand-mark { width: 31px; height: 34px; display: grid; place-items: center; border-radius: 4px 4px 10px 4px; background: var(--jade); color: #fff9eb; font: 600 18px/1 var(--serif); }
+    .brand-copy { display: flex; flex-direction: column; line-height: 1; }
+    .brand-copy strong { font: 650 15px/1.2 var(--serif); letter-spacing: 0.05em; }
+    .brand-copy span { margin-top: 4px; color: var(--ink-faint); font: 600 8px/1 var(--latin); letter-spacing: 0.15em; text-transform: uppercase; }
+    .breadcrumb { display: flex; align-items: center; gap: 8px; color: var(--ink-faint); font-size: 11px; }
+    .breadcrumb b { color: var(--ink-soft); font-weight: 650; }
+    .header-spacer { flex: 1; }
+    .quiet-button { height: 33px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-soft); cursor: pointer; font-size: 11px; }
+    .quiet-button:hover { background: rgba(23,34,30,0.05); color: var(--ink); }
+    .workspace { height: calc(100% - 64px); display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: 0; }
+    .catalog { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: #f3efe6; }
+    .catalog-head { padding: 22px 18px 14px; border-bottom: 1px solid var(--line); }
+    .section-kicker { color: var(--ink-faint); font: 650 9px/1 var(--latin); letter-spacing: 0.17em; text-transform: uppercase; }
+    .catalog-title { display: flex; align-items: baseline; gap: 8px; margin: 6px 0 0; }
+    .catalog-title h1 { margin: 0; font: 650 25px/1.2 var(--serif); }
+    .catalog-title span { color: var(--ink-faint); font-size: 10px; }
+    .catalog-search { height: 37px; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-strong); }
+    .catalog-search:focus-within { border-color: rgba(24,87,71,0.5); box-shadow: 0 0 0 3px rgba(24,87,71,0.07); }
+    .catalog-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 11px; }
+    .catalog-nav { display: flex; gap: 4px; margin-top: 11px; }
+    .catalog-nav button { flex: 1; padding: 6px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-faint); cursor: pointer; font-size: 10px; }
+    .catalog-nav button.active { background: var(--paper-strong); color: var(--ink); font-weight: 700; box-shadow: 0 0 0 1px var(--line); }
+    .tag-list { flex: 1; min-height: 0; overflow-y: auto; padding: 9px 8px 16px; }
+    .group-label { display: flex; align-items: center; gap: 6px; padding: 10px 9px 6px; color: var(--ink-faint); font-size: 9px; font-weight: 700; letter-spacing: 0.05em; }
+    .group-label span { margin-left: auto; font-weight: 500; }
+    .tag-row { width: 100%; display: flex; align-items: center; gap: 9px; padding: 10px 9px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; text-align: left; }
+    .tag-row:hover { background: rgba(255,253,247,0.65); }
+    .tag-row.selected { background: var(--paper-strong); box-shadow: inset 2px 0 var(--jade), 0 2px 8px rgba(42,48,42,0.05); }
+    .tag-glyph { width: 25px; height: 25px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--jade-pale); color: var(--jade-deep); font: 650 12px/1 var(--serif); }
+    .tag-row.warn .tag-glyph { background: var(--amber-pale); color: #79501e; }
+    .tag-row-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .tag-row-copy strong { font: 650 13px/1.25 var(--serif); }
+    .tag-row-copy span { color: var(--ink-faint); font-size: 9px; }
+    .tag-row-meta { margin-left: auto; color: var(--ink-faint); font-size: 9px; white-space: nowrap; }
+    .pin-mark { color: var(--amber); font-size: 10px; }
+    .merge-badge { padding: 3px 6px; border-radius: 999px; background: var(--amber-pale); color: #7a4e1d; font-size: 8px; font-weight: 700; }
+    .detail { min-width: 0; min-height: 0; overflow-y: auto; background: var(--paper-strong); }
+    .detail-inner { max-width: 900px; margin: 0 auto; padding: 34px 46px 60px; }
+    .detail-top { display: flex; align-items: flex-start; gap: 15px; }
+    .tag-seal { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 13px; background: var(--jade-pale); color: var(--jade-deep); font: 650 23px/1 var(--serif); }
+    .detail-heading { min-width: 0; }
+    .detail-heading h1 { margin: 1px 0 0; font: 650 29px/1.2 var(--serif); }
+    .detail-heading p { margin: 6px 0 0; color: var(--ink-faint); font-size: 10px; }
+    .detail-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+    .button { height: 33px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); cursor: pointer; font-size: 10px; }
+    .button:hover { border-color: #aebbb1; background: #fffdf8; }
+    .button.active { border-color: #e0c69f; background: var(--amber-pale); color: #754817; font-weight: 650; }
+    .button.primary { border-color: var(--jade); background: var(--jade); color: #fffaf0; font-weight: 650; }
+    .button.danger { border-color: #d6aaa2; color: #77372f; }
+    .detail-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 24px; }
+    .stat { padding: 13px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
+    .stat strong { display: block; color: var(--ink); font: 650 21px/1.2 var(--latin); }
+    .stat span { display: block; margin-top: 5px; color: var(--ink-faint); font-size: 9px; }
+    .similar-box { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 14px 15px; border: 1px solid #e0c8a5; border-radius: 12px; background: #faf0df; }
+    .similar-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--amber-pale); color: #81521e; font: 700 14px/1 var(--latin); }
+    .similar-copy { flex: 1; }
+    .similar-copy strong { display: block; color: #6f471c; font: 650 12px/1.4 var(--serif); }
+    .similar-copy span { display: block; margin-top: 3px; color: #7b6448; font-size: 9px; }
+    .detail-section { margin-top: 28px; }
+    .detail-section-head { display: flex; align-items: flex-end; margin-bottom: 10px; }
+    .detail-section-head h2 { margin: 4px 0 0; font: 650 18px/1.3 var(--serif); }
+    .detail-section-head button { margin-left: auto; }
+    .page-card { display: flex; align-items: flex-start; gap: 12px; padding: 13px 14px; border-top: 1px solid var(--line); }
+    .page-card:first-of-type { border-top: 0; }
+    .page-index { width: 23px; color: var(--ink-faint); font: 600 9px/1.7 var(--latin); }
+    .page-copy { min-width: 0; flex: 1; }
+    .page-copy strong { display: block; font: 650 13px/1.35 var(--serif); }
+    .page-copy p { margin: 4px 0 0; color: var(--ink-soft); font-size: 10px; line-height: 1.55; }
+    .page-meta { margin-top: 5px; color: var(--ink-faint); font-size: 9px; }
+    .page-arrow { color: var(--ink-faint); font-size: 11px; }
+    .alias-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .alias { padding: 5px 8px; border: 1px dashed #beb7a8; border-radius: 7px; color: var(--ink-soft); font-size: 9px; }
+    .history-box { display: flex; align-items: center; gap: 9px; margin-top: 18px; padding: 11px 12px; border-radius: 10px; background: var(--paper); color: var(--ink-faint); font-size: 9px; }
+    .history-box button { margin-left: auto; border: 0; background: transparent; color: var(--jade); cursor: pointer; font-weight: 650; }
+
+    .merge-view { padding: 31px 38px 54px; }
+    .merge-head { max-width: 930px; margin: 0 auto; }
+    .merge-head h1 { margin: 6px 0 0; font: 650 28px/1.25 var(--serif); }
+    .merge-head p { max-width: 65ch; margin: 9px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.7; }
+    .merge-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; max-width: 930px; margin: 22px auto 0; }
+    .merge-card { position: relative; padding: 18px 17px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+    .merge-card.keep { border-color: #8fb3a4; background: #f4f8f5; box-shadow: inset 0 0 0 1px rgba(24,87,71,0.12); }
+    .merge-card input { position: absolute; right: 16px; top: 17px; accent-color: var(--jade); }
+    .merge-card h2 { margin: 8px 0 0; font: 650 21px/1.25 var(--serif); }
+    .merge-card .merge-stats { display: flex; gap: 7px; margin-top: 11px; }
+    .merge-card .merge-stats span { padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink-faint); font-size: 9px; }
+    .sample-title { margin: 17px 0 6px; color: var(--ink-faint); font-size: 9px; font-weight: 700; letter-spacing: 0.04em; }
+    .sample-page { padding: 8px 0; border-top: 1px solid var(--line); }
+    .sample-page strong { display: block; color: var(--ink-soft); font: 650 11px/1.4 var(--serif); }
+    .sample-page span { display: block; margin-top: 3px; color: var(--ink-faint); font-size: 9px; line-height: 1.45; }
+    .merge-preview { max-width: 930px; margin: 14px auto 0; padding: 14px 15px; border: 1px solid #b8ccc2; border-radius: 12px; background: var(--jade-pale); }
+    .merge-preview strong { display: block; color: var(--jade-deep); font: 650 12px/1.4 var(--serif); }
+    .merge-preview p { margin: 4px 0 0; color: #34574c; font-size: 10px; line-height: 1.55; }
+    .merge-actions { max-width: 930px; display: flex; align-items: center; gap: 8px; margin: 18px auto 0; }
+    .merge-actions .button.primary { margin-left: auto; min-width: 104px; justify-content: center; }
+    .merge-error { color: var(--rose); font-size: 10px; }
+    .merge-success { max-width: 930px; margin: 21px auto 0; padding: 22px; border: 1px solid #aac6b9; border-radius: 14px; background: #f4f8f5; }
+    .success-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--jade); color: white; font: 650 18px/1 var(--sans); }
+    .merge-success h2 { margin: 13px 0 0; font: 650 20px/1.3 var(--serif); }
+    .merge-success p { margin: 7px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.65; }
+    .merge-success .button { margin-top: 14px; }
+    .toast { position: absolute; z-index: 15; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: 11px; background: var(--ink); color: #fbf7ec; box-shadow: 0 10px 30px rgba(22,31,27,0.25); font-size: 10px; }
+    .toast button { border: 0; background: transparent; color: #d9e8e1; cursor: pointer; font-weight: 650; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.001ms !important; animation-duration: 0.001ms !important; } }
+    @media (max-width: 900px) { .workspace { grid-template-columns: 290px 1fr; } .detail-inner, .merge-view { padding-left: 25px; padding-right: 25px; } .merge-compare { grid-template-columns: 1fr; } }
+    @media (max-width: 700px) { .proto-bar { flex-wrap: wrap; } .breadcrumb { display: none; } .workspace { grid-template-columns: 1fr; } .catalog { max-height: 42vh; border-right: 0; border-bottom: 1px solid var(--line); } .detail-actions { flex-wrap: wrap; } }
+  </style>
+</head>
+<body>
+  <div class="proto-bar">
+    <span class="proto-title">IP 知识库 · 标签中心</span>
+    <span class="proto-note">交互原型，示例内容</span>
+    <span class="proto-spacer"></span>
+    <div class="proto-controls">
+      <span>查看</span>
+      <div class="segmented" role="group" aria-label="切换标签原型页面">
+        <button type="button" data-preview="detail" aria-pressed="true">标签详情</button>
+        <button type="button" data-preview="merge" aria-pressed="false">合并比较</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="app-shell" id="appShell">
+    <header class="app-header">
+      <div class="brand"><span class="brand-mark">知</span><span class="brand-copy"><strong>IP 知识库</strong><span>Knowledge folio</span></span></div>
+      <div class="breadcrumb"><span>首页</span><span>/</span><b>全部标签</b><span>/</span><b id="crumbTag">创造性</b></div>
+      <span class="header-spacer"></span>
+      <button class="quiet-button" type="button">← 返回首页</button>
+    </header>
+
+    <div class="workspace">
+      <aside class="catalog" aria-label="标签目录">
+        <div class="catalog-head">
+          <span class="section-kicker">Tags index</span>
+          <div class="catalog-title"><h1>全部标签</h1><span>24 个</span></div>
+          <label class="catalog-search">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <span class="sr-only">查找标签</span><input id="tagSearch" type="search" placeholder="查找标签">
+          </label>
+          <div class="catalog-nav"><button class="active" type="button">已固定 4</button><button type="button">最近使用</button><button type="button">全部标签</button></div>
+        </div>
+        <div class="tag-list" id="tagList">
+          <div class="group-label">已固定 <span>4</span></div>
+          <button class="tag-row selected" type="button" data-tag="创造性"><span class="tag-glyph">创</span><span class="tag-row-copy"><strong>创造性</strong><span>固定 · 最近使用</span></span><span class="pin-mark">◇</span><span class="tag-row-meta">42 篇</span></button>
+          <button class="tag-row" type="button" data-tag="权利要求解释"><span class="tag-glyph">权</span><span class="tag-row-copy"><strong>权利要求解释</strong><span>固定</span></span><span class="pin-mark">◇</span><span class="tag-row-meta">31 篇</span></button>
+          <button class="tag-row" type="button" data-tag="修改超范围"><span class="tag-glyph">修</span><span class="tag-row-copy"><strong>修改超范围</strong><span>固定</span></span><span class="pin-mark">◇</span><span class="tag-row-meta">24 篇</span></button>
+          <button class="tag-row" type="button" data-tag="答复策略"><span class="tag-glyph">答</span><span class="tag-row-copy"><strong>答复策略</strong><span>固定</span></span><span class="pin-mark">◇</span><span class="tag-row-meta">19 篇</span></button>
+          <div class="group-label">可能重复 <span>3 组</span></div>
+          <button class="tag-row warn" type="button" data-tag="创造性判断"><span class="tag-glyph">判</span><span class="tag-row-copy"><strong>创造性判断</strong><span>与“创造性”相近</span></span><span class="merge-badge">待比较</span><span class="tag-row-meta">8 篇</span></button>
+          <button class="tag-row warn" type="button" data-tag="权项解释"><span class="tag-glyph">解</span><span class="tag-row-copy"><strong>权项解释</strong><span>与“权利要求解释”相近</span></span><span class="merge-badge">待比较</span><span class="tag-row-meta">6 篇</span></button>
+          <div class="group-label">其他 <span>18</span></div>
+          <button class="tag-row" type="button" data-tag="现有技术"><span class="tag-glyph">现</span><span class="tag-row-copy"><strong>现有技术</strong><span>最近使用</span></span><span class="tag-row-meta">17 篇</span></button>
+          <button class="tag-row" type="button" data-tag="外观设计"><span class="tag-glyph">外</span><span class="tag-row-copy"><strong>外观设计</strong><span>最近使用</span></span><span class="tag-row-meta">14 篇</span></button>
+        </div>
+      </aside>
+
+      <section class="detail" id="detailView">
+        <div class="detail-inner">
+          <div class="detail-top">
+            <span class="tag-seal" id="tagSeal">创</span>
+            <div class="detail-heading"><span class="section-kicker">Tag</span><h1 id="tagTitle">创造性</h1><p id="tagSubtitle">已固定 · 最近使用于今天 10:42</p></div>
+            <div class="detail-actions"><button class="button active" type="button" id="pinButton">◇ 已固定</button><button class="button" type="button">改名</button><button class="button" type="button" id="openMerge">合并相近标签</button></div>
+          </div>
+          <div class="detail-stats">
+            <div class="stat"><strong id="availableCount">42</strong><span>可用知识页</span></div>
+            <div class="stat"><strong>8</strong><span>待整理或待复核</span></div>
+            <div class="stat"><strong>12</strong><span>被其他页面引用</span></div>
+          </div>
+          <div class="similar-box">
+            <span class="similar-icon">≈</span>
+            <span class="similar-copy"><strong>发现相近标签：“创造性判断”</strong><span>它包含 8 个页面，其中 6 个页面也带有当前标签。可能是同义或需要拆分的子概念。</span></span>
+            <button class="button" type="button" id="compareSimilar">比较并合并</button>
+          </div>
+          <section class="detail-section">
+            <div class="detail-section-head"><div><span class="section-kicker">Pages using this tag</span><h2>这个标签下的知识</h2></div><button class="quiet-button" type="button">在标签中打开 →</button></div>
+            <div class="page-card"><span class="page-index">01</span><span class="page-copy"><strong>创造性判断</strong><p>沿区别特征、实际解决的技术问题和技术启示逐层判断。</p><span class="page-meta">主题综合页 · 今天更新 · 1 处分歧</span></span><span class="page-arrow">↗</span></div>
+            <div class="page-card"><span class="page-index">02</span><span class="page-copy"><strong>技术启示的认定</strong><p>核对现有技术是否给出改进动机，以及什么理由不足以单独成立。</p><span class="page-meta">子主题页 · 12月20日更新</span></span><span class="page-arrow">↗</span></div>
+            <div class="page-card"><span class="page-index">03</span><span class="page-copy"><strong>答复策略：何时先讲技术问题</strong><p>根据具体情形决定论证顺序，并避免用效果替代技术问题。</p><span class="page-meta">方法页 · 12月18日更新</span></span><span class="page-arrow">↗</span></div>
+          </section>
+          <section class="detail-section">
+            <div class="detail-section-head"><div><span class="section-kicker">Aliases</span><h2>别名</h2></div></div>
+            <div class="alias-list"><span class="alias">暂无别名，尚未执行标签合并</span></div>
+          </section>
+          <div class="history-box"><span>这个标签没有过合并或改名。</span><button type="button">查看标签变化记录</button></div>
+        </div>
+      </section>
+
+      <section class="detail" id="mergeView" hidden>
+        <div class="merge-view">
+          <div class="merge-head"><span class="section-kicker">Review merge</span><h1>合并两个相近标签</h1><p>选择以后继续使用的名称。另一名称会成为别名，相关页面统一使用保留名称；这次操作会留下可以撤销的记录。</p></div>
+          <div class="merge-compare">
+            <label class="merge-card keep" id="keepCard"><input type="radio" name="keepTag" value="创造性" checked><span class="section-kicker">Keep this name</span><h2>创造性</h2><div class="merge-stats"><span>42 个页面</span><span>已固定</span><span>今天使用</span></div><div class="sample-title">代表页面</div><div class="sample-page"><strong>创造性判断</strong><span>主题综合页 · 1 处分歧</span></div><div class="sample-page"><strong>技术启示的认定</strong><span>子主题页</span></div><div class="sample-page"><strong>答复策略：何时先讲技术问题</strong><span>方法页</span></div></label>
+            <label class="merge-card" id="aliasCard"><input type="radio" name="keepTag" value="创造性判断"><span class="section-kicker">Become an alias</span><h2>创造性判断</h2><div class="merge-stats"><span>8 个页面</span><span>未固定</span><span>12月20日使用</span></div><div class="sample-title">代表页面</div><div class="sample-page"><strong>选择发明的创造性</strong><span>主题页 · 与“创造性”无重复</span></div><div class="sample-page"><strong>化学领域的效果预期</strong><span>方法页</span></div><div class="sample-page"><strong>发明构思的确定</strong><span>方法页</span></div></label>
+          </div>
+          <div class="merge-preview" id="mergePreview"><strong>合并后</strong><p>保留“创造性”，共 44 个页面；“创造性判断”成为别名。6 个同时带两个标签的页面不会重复计算，另外 2 个页面会归入“创造性”。</p></div>
+          <div class="merge-actions"><button class="button" type="button" id="cancelMerge">返回标签详情</button><span class="merge-error" id="mergeError"></span><button class="button primary" type="button" id="confirmMerge">确认合并</button></div>
+          <div class="merge-success" id="mergeSuccess" hidden><span class="success-mark">✓</span><h2>已合并，“创造性判断”现在是别名</h2><p>相关页面已统一使用“创造性”。这次合并已记入标签变化，之后仍可撤销并恢复原来的分布。</p><button class="button" type="button" id="undoMerge">撤销这次合并</button></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" hidden><span id="toastText"></span><button type="button" id="toastAction">撤销</button></div>
+  </main>
+
+  <script>
+    const detailView = document.getElementById('detailView');
+    const mergeView = document.getElementById('mergeView');
+    const toast = document.getElementById('toast');
+    const mergeSuccess = document.getElementById('mergeSuccess');
+    const confirmMerge = document.getElementById('confirmMerge');
+    const mergeError = document.getElementById('mergeError');
+
+    function showPreview(view) {
+      const merge = view === 'merge';
+      detailView.hidden = merge;
+      mergeView.hidden = !merge;
+      document.querySelectorAll('[data-preview]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.preview === view)));
+    }
+
+    function openMerge() {
+      mergeSuccess.hidden = true;
+      confirmMerge.hidden = false;
+      mergeError.textContent = '';
+      showPreview('merge');
+    }
+
+    document.querySelectorAll('[data-preview]').forEach((button) => button.addEventListener('click', () => {
+      if (button.dataset.preview === 'merge') openMerge(); else showPreview('detail');
+    }));
+    document.getElementById('openMerge').addEventListener('click', openMerge);
+    document.getElementById('compareSimilar').addEventListener('click', openMerge);
+    document.getElementById('cancelMerge').addEventListener('click', () => showPreview('detail'));
+
+    document.querySelectorAll('input[name="keepTag"]').forEach((radio) => radio.addEventListener('change', () => {
+      const keep = radio.value;
+      const alias = keep === '创造性' ? '创造性判断' : '创造性';
+      document.getElementById('keepCard').classList.toggle('keep', keep === '创造性');
+      document.getElementById('aliasCard').classList.toggle('keep', keep === '创造性判断');
+      const count = keep === '创造性' ? 44 : 46;
+      document.querySelector('#mergePreview strong').textContent = `合并后保留“${keep}”`;
+      document.querySelector('#mergePreview p').textContent = `共 ${count} 个页面；“${alias}”成为别名。重复标签不会被重复计算，其余页面会归入“${keep}”。`;
+      mergeError.textContent = '';
+    }));
+
+    confirmMerge.addEventListener('click', () => {
+      const keep = document.querySelector('input[name="keepTag"]:checked').value;
+      mergeError.textContent = '';
+      confirmMerge.hidden = true;
+      mergeSuccess.hidden = false;
+      mergeSuccess.querySelector('h2').textContent = keep === '创造性' ? '已合并，“创造性判断”现在是别名' : '已合并，“创造性”现在是别名';
+      mergeSuccess.querySelector('p').textContent = `相关页面已统一使用“${keep}”。这次合并已记入标签变化，之后仍可撤销并恢复原来的分布。`;
+    });
+
+    document.getElementById('undoMerge').addEventListener('click', () => {
+      mergeSuccess.hidden = true;
+      confirmMerge.hidden = false;
+      toast.hidden = false;
+      document.getElementById('toastText').textContent = '已恢复到合并前，两个标签重新分开';
+      setTimeout(() => { toast.hidden = true; }, 3500);
+    });
+
+    document.getElementById('toastAction').addEventListener('click', () => { toast.hidden = true; });
+
+    document.querySelectorAll('.tag-row').forEach((row) => row.addEventListener('click', () => {
+      document.querySelectorAll('.tag-row').forEach((candidate) => candidate.classList.remove('selected'));
+      row.classList.add('selected');
+      const tag = row.dataset.tag;
+      document.getElementById('tagTitle').textContent = tag;
+      document.getElementById('tagSeal').textContent = tag.slice(0, 1);
+      document.getElementById('crumbTag').textContent = tag;
+      document.getElementById('tagSubtitle').textContent = tag === '创造性判断' ? '与“创造性”相近 · 等待合并比较' : '当前标签详情（示例）';
+      document.getElementById('availableCount').textContent = tag === '创造性判断' ? '8' : row.querySelector('.tag-row-meta').textContent.replace(' 篇', '');
+      showPreview('detail');
+    }));
+
+    document.getElementById('tagSearch').addEventListener('input', (event) => {
+      const query = event.target.value.trim().toLowerCase();
+      document.querySelectorAll('.tag-row').forEach((row) => { row.hidden = !row.textContent.toLowerCase().includes(query); });
+    });
+
+    document.getElementById('pinButton').addEventListener('click', (event) => {
+      const active = event.currentTarget.classList.toggle('active');
+      event.currentTarget.textContent = active ? '◇ 已固定' : '固定到首页';
+      document.getElementById('tagSubtitle').textContent = active ? '已固定 · 最近使用于今天 10:42' : '未固定 · 最近使用于今天 10:42';
+    });
+
+    if (new URLSearchParams(window.location.search).get('view') === 'merge') openMerge();
+  </script>
+</body>
+</html>

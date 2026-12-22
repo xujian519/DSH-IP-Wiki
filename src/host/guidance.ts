@@ -23,6 +23,8 @@ export function guidance(root: string): string {
     '卡片为分型卡（概念卡 / 规则卡 / 案例卡 / 法条卡）。写库一律先草稿、由用户确认后才落库（落库前先备份，可回滚）：',
     'ip_wiki_draft 提交新卡或合并草稿；ip_wiki_confirm 把已入库、状态仍是「未确认」的卡片提交为状态确认草稿；',
     'ip_wiki_review 列草稿 / 看差异 / 确认 / 作废 / 回滚。未经确认的草稿不会出现在检索结果里。',
+    'v1 知识库（Wiki 页面与来源摘要）：ip_wiki_v1_search 检索、ip_wiki_v1_read 读正文与双向关系、'
+    + 'ip_wiki_v1_propose 生成待确认提案（服务端派生哈希）、ip_wiki_v1_review 列 / 看差异 / 确认 / 拒绝提案。',
     '用户提到「知识库 / 卡片 / IP 知识库 / 卡片整理」时即指本插件；需要读卡片正文时用面板或直接读库内文件。',
   ].join('')
 }

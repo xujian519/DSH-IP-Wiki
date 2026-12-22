@@ -21,7 +21,7 @@
 - **Client 半边遵守 DSH 动态客户端契约**：单文件 CJS，唯一副作用是 `window.__ModuleLoader__.load({id, factory})`；只有 `react` 四个入口走 shell 模块表，其余内联。构建期由 `client-shape` 插件拦截。
 - **守卫头与前缀只有一个家**：`src/shared/wire.ts`，两侧各写一份就是一条必然漂移的缝。
 - **`/api` 之外的每条路由自带守卫**：`x-dsh-ip-wiki` 请求头 + `Sec-Fetch-Site` 只接受 `same-origin` / `none`。
-- **写入面只有五条 POST**（`/draft/confirm`、`/draft/discard`、`/draft/revert`、`/index/rebuild`、`/card/delete`），其中 `/card/delete` 是唯一不可撤销的写：先剥反链、后删文件、删前留一行审计。
+- **写入面分两组 POST**：旧卡片五条（`/draft/confirm`、`/draft/discard`、`/draft/revert`、`/index/rebuild`、`/card/delete`）与 v1 Wiki 提案/标签/迁入条目（`/wiki/proposal`、`/wiki/proposal/confirm`、`/wiki/proposal/reject`、`/wiki/tag/merge`、`/wiki/tag/update`、`/wiki/tag/unmerge`、`/wiki/migration/decide`、`/wiki/migration/reopen`）；其中 `/card/delete` 是唯一不可撤销的写：先剥反链、后删文件、删前留一行审计；v1 路由见[Wiki HTTP 路由](docs/notes/implemented/2026-12-22-wiki-http-routes.md)、[旧工作台迁入复核与四种去向落盘](docs/notes/implemented/2026-12-22-legacy-migration-review.md)与[撤销迁入决定与合并提案被拒绝后的重选](docs/notes/implemented/2026-12-22-legacy-migration-reopen.md)。
 - **写卡片的入口只有两个，且都只生成草稿**：`ip_wiki_draft`（新卡 / 合并）与 `ip_wiki_confirm`（状态确认）。批量脚本直写 `cards/` 是违规的。
 - **路径不外泄**：调用方给的路径经 `resolveInside()`；库自身的目录名走 `inside()`。
 - **线上边界逐字段校验**（`shared/parse.ts`），缺判别字段就抛错并点名是哪一段。

@@ -31,6 +31,7 @@ import type { LintFinding, LintReport, LintTier } from '../host/lint'
 import type { DiffLine } from '../shared/diff'
 import type { HostApi } from './host-api'
 import { Markdown, headingsOf, type WikilinkAccess } from './markdown'
+import { WikiLibraryPanel } from './WikiPanel'
 import { dictionaryFor, type MessageKey } from './locales'
 import { libraryStyles } from './styles'
 
@@ -825,7 +826,9 @@ function ReportReader({ document, t }: { readonly document: ReportDocument; read
  * @param props - the injected host API and the active locale id.
  * @returns the panel.
  */
-export function LibraryPanel({ api, localeId }: LibraryPanelProps): ReactNode {
+function CardLibraryPanel({ api, localeId, onShowWiki }: LibraryPanelProps & {
+  readonly onShowWiki: () => void
+}): ReactNode {
   const t = dictionaryFor(localeId)
   const [tree, setTree] = useState<LibraryTree | null>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
@@ -1165,6 +1168,9 @@ export function LibraryPanel({ api, localeId }: LibraryPanelProps): ReactNode {
         <button type="button" className="iw-btn iw-btn-quiet" disabled={busy} onClick={() => { void refresh() }}>
           {t.refresh}
         </button>
+        <button type="button" className="iw-btn iw-btn-quiet" onClick={onShowWiki}>
+          {t.switchToWiki}
+        </button>
       </header>
       {status === undefined ? null : <StatusStrip status={status} lint={lint} t={t} onOpenLint={openLint} />}
       {failed === null ? null : (
@@ -1477,4 +1483,24 @@ export function LibraryPanel({ api, localeId }: LibraryPanelProps): ReactNode {
       </div>
     </div>
   )
+}
+
+/**
+ * Render the library panel, switching between the legacy card library and the
+ * v1 knowledge reader without changing either view's own state.
+ * @param props - the injected host API and the active locale id.
+ * @returns the panel.
+ */
+export function LibraryPanel(props: LibraryPanelProps): ReactNode {
+  const [mode, setMode] = useState<'cards' | 'wiki'>('cards')
+  if (mode === 'wiki') {
+    return (
+      <WikiLibraryPanel
+        api={props.api}
+        localeId={props.localeId}
+        onShowCards={() => { setMode('cards') }}
+      />
+    )
+  }
+  return <CardLibraryPanel {...props} onShowWiki={() => { setMode('wiki') }} />
 }

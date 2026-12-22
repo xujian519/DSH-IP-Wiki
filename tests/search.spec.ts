@@ -643,10 +643,12 @@ describe('createSearchService', () => {
     service.warm()
     // The caller is deliberately not awaited, so the spec waits the way the panel does:
     // it polls the status the plugin publishes.
-    for (let attempt = 0; attempt < 200 && (await service.describe()).total === 0; attempt += 1) {
+    let status = await service.describe()
+    for (let attempt = 0; attempt < 200 && (status.warmed !== 2 || status.total !== 2); attempt += 1) {
       await new Promise(resolve => { setTimeout(resolve, 2) })
+      status = await service.describe()
     }
-    await expect(service.describe()).resolves.toMatchObject({ warmed: 2, total: 2 })
+    expect(status).toMatchObject({ warmed: 2, total: 2 })
     // The vectors are on disk now, so a search pays for the query vector and nothing else.
     const asked = stub.paths.length
     await service.search('三步法', 5)
@@ -728,9 +730,12 @@ describe('createSearchService', () => {
     expect(batches).toBe(1)
     stop()
     release()
-    for (let attempt = 0; attempt < 50; attempt += 1) {
+    let status = await service.describe()
+    for (let attempt = 0; attempt < 500 && status.total !== 40; attempt += 1) {
       await new Promise(resolve => { setTimeout(resolve, 2) })
+      status = await service.describe()
     }
+    expect(status.total).toBe(40)
     expect(batches).toBe(1)
   })
 

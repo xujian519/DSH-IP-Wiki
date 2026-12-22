@@ -1,0 +1,30 @@
+schema_version: 1
+id: kp_01JABC
+record_type: knowledge_page
+title: 创造性判断
+aliases: ["创造性三步法"]
+status: available
+confidentiality: public
+scope:
+  jurisdictions: [CN]
+  procedures: [examination, reexamination, invalidation]
+  effective_from: null
+  effective_to: null
+tags: [tg_creative]
+evidence:
+  - id: ev_01JABC
+    source_id: src_01JABC
+    role: supports
+    quote: "确定最接近的现有技术后，应当依据区别特征在要求保护的发明中所能达到的技术效果，重新确定发明实际解决的技术问题。"
+    quote_sha256: "sha256:cdefe1ff9a0280651603a6266da8ebe824711097a534e1b0754e5e34e9f062ce"
+    locator:
+      page: 1
+      paragraph: 1
+relations:
+  - id: rel_01JABC
+    type: limits
+    target_id: kp_01JXYZ
+    rationale: 技术启示只处理动机判断的一个环节，不替代完整顺序。
+    evidence_refs: [ev_01JABC]
+created_at: "2026-12-22T16:35:00+08:00"
+updated_at: "2026-12-22T16:50:00+08:00"

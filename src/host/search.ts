@@ -330,11 +330,13 @@ export function createSearchService(deps: {
       const vector = vectors.get(contentKey(doc))
       if (vector !== undefined) pairs.push({ doc, vector })
     }
-    warmed = pairs.length
-    total = docs.length
     // Only a round that learned something rewrites the file: a fully cached corpus
     // leaves it alone, so a search never pays for the cache's own write.
     if (added > 0) await writeVectorCache(cacheFile, vectors)
+    // Publish progress after the write finishes so callers see completion only
+    // once the derived cache is durable on disk.
+    warmed = pairs.length
+    total = docs.length
     return { pairs, skipped: docs.length - pairs.length, failure }
   }
 

@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IP 知识库 · 工作首页设计原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #ebe7dc;
+      --paper: #faf8f1;
+      --paper-strong: #fffdf7;
+      --paper-muted: #f0ece1;
+      --ink: #17221e;
+      --ink-soft: #4f5d56;
+      --ink-faint: #7f8a83;
+      --line: #dcd6c8;
+      --line-strong: #c9c2b3;
+      --jade: #185747;
+      --jade-deep: #12463a;
+      --jade-pale: #dce8e2;
+      --amber: #b36b20;
+      --amber-pale: #f4e6d2;
+      --danger: #a84b3f;
+      --shadow: 0 20px 70px rgba(42, 48, 42, 0.13), 0 2px 8px rgba(42, 48, 42, 0.06);
+      --sans: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", serif;
+      --latin: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { min-width: 320px; background: var(--canvas); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: var(--sans);
+      background:
+        radial-gradient(circle at 9% 7%, rgba(24, 87, 71, 0.10), transparent 29rem),
+        radial-gradient(circle at 93% 88%, rgba(179, 107, 32, 0.08), transparent 27rem),
+        var(--canvas);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+    [hidden] { display: none !important; }
+
+    .proto-bar {
+      width: min(1380px, calc(100% - 32px));
+      margin: 16px auto 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 40px;
+      padding: 0 4px;
+      color: var(--ink-soft);
+      font-size: 12px;
+    }
+    .proto-title { font-weight: 650; color: var(--ink); letter-spacing: 0.02em; }
+    .proto-note { padding-left: 12px; border-left: 1px solid rgba(23, 34, 30, 0.22); }
+    .proto-spacer { flex: 1; }
+    .proto-control { display: flex; align-items: center; gap: 8px; }
+    .proto-label { color: var(--ink-faint); }
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: rgba(255, 253, 247, 0.62);
+    }
+    .segmented button {
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 11px;
+      background: transparent;
+      color: var(--ink-soft);
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .segmented button[aria-pressed="true"] {
+      background: var(--jade);
+      color: #f7f5ed;
+      box-shadow: 0 1px 4px rgba(18, 70, 58, 0.23);
+    }
+
+    .app-shell {
+      position: relative;
+      width: min(1380px, calc(100% - 32px));
+      min-height: 900px;
+      margin: 0 auto 28px;
+      overflow: hidden;
+      border: 1px solid rgba(92, 98, 89, 0.22);
+      border-radius: 22px;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+    }
+    .app-header {
+      position: relative;
+      z-index: 10;
+      height: 72px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 0 32px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(250, 248, 241, 0.94);
+      backdrop-filter: blur(14px);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; min-width: 172px; }
+    .brand-mark {
+      width: 34px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 4px 4px 11px 4px;
+      background: var(--jade);
+      color: #fff9eb;
+      font: 600 20px/1 var(--serif);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14), 0 3px 10px rgba(24, 87, 71, 0.2);
+    }
+    .brand-copy { display: flex; flex-direction: column; line-height: 1.05; }
+    .brand-copy strong { font: 650 17px/1.2 var(--serif); letter-spacing: 0.06em; }
+    .brand-copy span {
+      margin-top: 5px;
+      color: var(--ink-faint);
+      font: 600 9px/1 var(--latin);
+      letter-spacing: 0.19em;
+      text-transform: uppercase;
+    }
+    .global-search {
+      flex: 1;
+      max-width: 580px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 13px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #f3efe5;
+      transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+    }
+    .global-search:focus-within {
+      border-color: rgba(24, 87, 71, 0.52);
+      background: var(--paper-strong);
+      box-shadow: 0 0 0 3px rgba(24, 87, 71, 0.08);
+    }
+    .global-search svg { flex: none; color: var(--ink-faint); }
+    .global-search input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--ink);
+      font-size: 13px;
+    }
+    .global-search input::placeholder { color: var(--ink-faint); }
+    .global-search kbd {
+      padding: 2px 6px;
+      border: 1px solid var(--line-strong);
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      color: var(--ink-faint);
+      background: rgba(255,255,255,0.56);
+      font: 11px/1.4 var(--sans);
+    }
+    .header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+    .quiet-button, .pending-button {
+      height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .quiet-button { padding: 0 11px; color: var(--ink-soft); }
+    .quiet-button:hover { color: var(--ink); background: rgba(23,34,30,0.05); }
+    .pending-button {
+      position: relative;
+      padding: 0 12px;
+      border-color: #e0c9aa;
+      background: var(--amber-pale);
+      color: #704416;
+      font-weight: 600;
+    }
+    .pending-button:hover { background: #eedbc1; }
+    .pending-button .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+    .pending-button b { font-variant-numeric: tabular-nums; }
+    .app-shell[data-pending="no"] .pending-button,
+    .app-shell[data-pending="no"] .pending-popover { display: none; }
+    .avatar {
+      width: 34px; height: 34px; display: grid; place-items: center;
+      border: 1px solid var(--line-strong); border-radius: 50%;
+      background: var(--paper-strong); color: var(--jade-deep);
+      font: 650 13px/1 var(--serif);
+    }
+
+    .home {
+      padding: 34px 40px 100px;
+      min-height: 828px;
+    }
+    .home-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 350px;
+      gap: 26px;
+      max-width: 1190px;
+      margin: 0 auto;
+    }
+    .main-column, .side-column { min-width: 0; }
+    .section-kicker {
+      color: var(--ink-faint);
+      font: 650 10px/1 var(--latin);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    .section-heading {
+      margin: 5px 0 0;
+      font: 650 20px/1.25 var(--serif);
+      letter-spacing: 0.01em;
+    }
+    .section-bar { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 14px; }
+    .section-bar .link-button { margin-left: auto; }
+    .link-button {
+      display: inline-flex; align-items: center; gap: 5px;
+      border: 0; background: transparent; padding: 4px 0;
+      color: var(--jade); cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .link-button:hover { color: var(--jade-deep); }
+
+    .continue-card {
+      position: relative;
+      overflow: hidden;
+      min-height: 305px;
+      padding: 31px 34px 29px;
+      border-radius: 18px;
+      background:
+        linear-gradient(115deg, rgba(255,255,255,0.025), transparent 45%),
+        var(--jade-deep);
+      color: #f5f0e3;
+      box-shadow: 0 12px 30px rgba(18, 70, 58, 0.19);
+    }
+    .continue-card::before {
+      content: "";
+      position: absolute;
+      right: -84px; top: -130px;
+      width: 390px; height: 390px;
+      border: 1px solid rgba(251, 246, 231, 0.12);
+      border-radius: 50%;
+      box-shadow: 0 0 0 48px rgba(251, 246, 231, 0.025), 0 0 0 112px rgba(251, 246, 231, 0.018);
+    }
+    .continue-card::after {
+      content: "";
+      position: absolute;
+      top: 0; right: 30px; bottom: 0;
+      width: 1px;
+      background: linear-gradient(to bottom, transparent, rgba(249,244,228,0.17) 17%, rgba(249,244,228,0.17) 83%, transparent);
+    }
+    .continue-top { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; }
+    .continue-top .section-kicker { color: rgba(244, 239, 225, 0.62); }
+    .continue-date { margin-left: auto; color: rgba(244, 239, 225, 0.55); font-size: 11px; }
+    .continue-title {
+      position: relative; z-index: 1;
+      margin: 18px 0 0;
+      max-width: 82%;
+      font: 600 34px/1.18 var(--serif);
+      letter-spacing: 0.025em;
+    }
+    .continue-excerpt {
+      position: relative; z-index: 1;
+      max-width: 60ch;
+      margin: 15px 0 0;
+      color: rgba(246, 241, 227, 0.78);
+      font-size: 13px;
+      line-height: 1.85;
+    }
+    .continue-bottom {
+      position: relative; z-index: 1;
+      display: flex; align-items: flex-end; gap: 16px;
+      margin-top: 24px;
+    }
+    .continue-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .ghost-tag {
+      padding: 4px 9px; border: 1px solid rgba(244, 239, 225, 0.18); border-radius: 999px;
+      background: rgba(255,255,255,0.055); color: rgba(250, 246, 232, 0.8); font-size: 11px;
+    }
+    .continue-button {
+      margin-left: auto;
+      height: 38px; display: inline-flex; align-items: center; gap: 9px;
+      padding: 0 15px 0 17px; border: 0; border-radius: 10px;
+      background: #f7f1df; color: var(--jade-deep); cursor: pointer; font-size: 12px; font-weight: 700;
+      box-shadow: 0 3px 12px rgba(0,0,0,0.12);
+    }
+    .continue-button:hover { background: #fffaf0; transform: translateY(-1px); }
+    .bookmark {
+      position: absolute; z-index: 2; right: 25px; top: 0;
+      width: 11px; height: 70px; background: #d7aa64;
+      clip-path: polygon(0 0,100% 0,100% 100%,50% 79%,0 100%);
+      opacity: 0.92;
+    }
+
+    .tags-section { margin-top: 29px; }
+    .tag-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .topic-tag {
+      position: relative;
+      min-height: 68px;
+      display: flex; align-items: center; gap: 13px;
+      padding: 13px 15px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper-strong);
+      cursor: pointer; text-align: left;
+      transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .topic-tag::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+      background: var(--jade); opacity: 0; transition: opacity 140ms ease;
+    }
+    .topic-tag:hover { transform: translateY(-1px); border-color: #b9c9c1; box-shadow: 0 5px 17px rgba(27,53,44,0.08); }
+    .topic-tag:hover::before { opacity: 1; }
+    .tag-mark {
+      width: 30px; height: 30px; flex: none; display: grid; place-items: center;
+      border-radius: 9px; background: var(--jade-pale); color: var(--jade); font: 700 15px/1 var(--serif);
+    }
+    .tag-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .tag-name { font: 650 15px/1.25 var(--serif); color: var(--ink); white-space: nowrap; }
+    .tag-detail { color: var(--ink-faint); font-size: 11px; }
+    .tag-count {
+      margin-left: auto; align-self: flex-start; padding-top: 2px;
+      color: var(--ink-soft); font: 600 12px/1 var(--latin); font-variant-numeric: tabular-nums;
+    }
+    .tag-count::after { content: " 篇"; font: 500 10px/1 var(--sans); color: var(--ink-faint); }
+
+    .side-column { display: flex; flex-direction: column; gap: 22px; }
+    .ingest-card {
+      position: relative;
+      overflow: hidden;
+      padding: 24px 23px 22px;
+      border: 1px solid #d7c8ae;
+      border-radius: 16px;
+      background: #f4ebda;
+    }
+    .ingest-card::after {
+      content: ""; position: absolute; right: -18px; bottom: -22px; width: 120px; height: 120px;
+      border-radius: 50%; border: 20px solid rgba(169, 108, 40, 0.055);
+    }
+    .ingest-symbol { position: relative; width: 42px; height: 43px; margin-bottom: 17px; }
+    .ingest-symbol .sheet {
+      position: absolute; width: 28px; height: 35px; border: 1px solid #9e7949; border-radius: 4px; background: rgba(255,253,246,0.72);
+    }
+    .ingest-symbol .sheet:first-child { left: 2px; top: 5px; transform: rotate(-7deg); opacity: 0.65; }
+    .ingest-symbol .sheet:nth-child(2) { left: 8px; top: 2px; transform: rotate(2deg); }
+    .ingest-symbol .sheet:nth-child(3) { left: 14px; top: 6px; transform: rotate(8deg); opacity: 0.7; }
+    .ingest-symbol::after { content: "+"; position: absolute; right: -1px; top: -5px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--jade); color: white; font: 500 15px/1 var(--sans); }
+    .ingest-card .section-kicker { color: #92612a; }
+    .ingest-card h2 { margin: 6px 0 0; font: 650 21px/1.3 var(--serif); }
+    .ingest-card p { position: relative; z-index: 1; margin: 10px 0 17px; color: #6d5b45; font-size: 12px; line-height: 1.7; }
+    .ingest-button {
+      position: relative; z-index: 1; width: 100%; height: 40px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px 0 16px; border: 0; border-radius: 10px; background: var(--ink); color: #f7f2e7;
+      cursor: pointer; font-size: 12px; font-weight: 650;
+    }
+    .ingest-button:hover { background: #24342d; }
+    .ingest-foot { margin-top: 12px; display: flex; align-items: center; gap: 6px; color: #806f59; font-size: 10px; }
+    .ingest-foot i { width: 4px; height: 4px; border-radius: 50%; background: #aa8252; }
+
+    .recent-section {
+      flex: 1;
+      padding: 21px 22px 10px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(255,253,247,0.58);
+    }
+    .recent-head { display: flex; align-items: flex-end; margin-bottom: 8px; }
+    .recent-head .link-button { margin-left: auto; }
+    .recent-list { display: flex; flex-direction: column; }
+    .recent-item {
+      display: flex; align-items: center; gap: 12px; padding: 13px 2px; border: 0; border-bottom: 1px solid var(--line);
+      background: transparent; cursor: pointer; text-align: left;
+    }
+    .recent-item:last-child { border-bottom: 0; }
+    .recent-item:hover .recent-title { color: var(--jade); }
+    .recent-index { width: 20px; color: var(--ink-faint); font: 500 11px/1 var(--latin); font-variant-numeric: tabular-nums; }
+    .recent-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .recent-title { font-size: 13px; font-weight: 620; transition: color 120ms ease; }
+    .recent-meta { color: var(--ink-faint); font-size: 10px; }
+    .recent-arrow { margin-left: auto; color: var(--ink-faint); }
+
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+    .pending-popover {
+      position: absolute; z-index: 30; top: 62px; right: 72px; width: 310px; padding: 15px;
+      border: 1px solid #ddc9aa; border-radius: 14px; background: var(--paper-strong); box-shadow: 0 16px 45px rgba(36,44,38,0.18);
+      animation: rise 150ms ease-out;
+    }
+    .popover-title { display: flex; align-items: center; gap: 8px; font: 650 14px/1.3 var(--serif); }
+    .popover-title .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+    .popover-note { margin: 7px 0 11px; color: var(--ink-faint); font-size: 11px; line-height: 1.55; }
+    .batch-item { padding: 10px 0; border-top: 1px solid var(--line); }
+    .batch-item strong { display: block; font-size: 12px; }
+    .batch-item span { display: block; margin-top: 4px; color: var(--ink-faint); font-size: 10px; }
+    .popover-primary { width: 100%; height: 35px; margin-top: 5px; border: 0; border-radius: 9px; background: var(--jade); color: #fffaf0; cursor: pointer; font-size: 11px; font-weight: 650; }
+
+    .drawer-scrim, .workspace-scrim {
+      position: absolute; z-index: 40; inset: 0; background: rgba(17, 28, 24, 0.34); backdrop-filter: blur(2px);
+      animation: fade 150ms ease-out;
+    }
+    .ingest-drawer {
+      position: absolute; z-index: 41; top: 0; right: 0; bottom: 0; width: min(570px, 92%); padding: 29px 30px; overflow-y: auto;
+      background: var(--paper-strong); box-shadow: -15px 0 50px rgba(20,29,25,0.2); animation: slide 190ms ease-out;
+    }
+    .drawer-head { display: flex; align-items: flex-start; gap: 16px; }
+    .drawer-head h2 { margin: 6px 0 0; font: 650 26px/1.25 var(--serif); }
+    .close-button { margin-left: auto; width: 33px; height: 33px; border: 1px solid var(--line); border-radius: 50%; background: transparent; cursor: pointer; color: var(--ink-soft); }
+    .drawer-lead { margin: 14px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.75; }
+    .ingest-steps { margin: 24px 0 19px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .ingest-step { padding-top: 9px; border-top: 2px solid var(--line); color: var(--ink-faint); font-size: 10px; }
+    .ingest-step.active { border-color: var(--jade); color: var(--jade-deep); font-weight: 650; }
+    .source-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .source-mode {
+      min-height: 66px; display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; text-align: left;
+      border: 1px solid var(--line); border-radius: 11px; background: var(--paper); cursor: pointer;
+    }
+    .source-mode:hover { border-color: #aebbb1; background: #fffdf8; }
+    .source-mode.active { border-color: rgba(24, 87, 71, 0.46); background: var(--jade-pale); box-shadow: inset 0 0 0 1px rgba(24, 87, 71, 0.08); }
+    .source-mode svg { flex: none; margin-top: 2px; color: var(--jade-deep); }
+    .source-mode strong { display: block; color: var(--ink); font-size: 12px; }
+    .source-mode span { display: block; margin-top: 3px; color: var(--ink-faint); font-size: 10px; line-height: 1.35; }
+    .dropzone {
+      min-height: 204px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 25px; text-align: center;
+      border: 1px dashed #9eac9f; border-radius: 15px; background: #f4f5ef;
+      transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+    }
+    .dropzone.dragging { border-color: var(--jade); background: var(--jade-pale); transform: scale(0.992); }
+    .dropzone strong { margin-top: 13px; font: 650 17px/1.3 var(--serif); }
+    .dropzone p { max-width: 34ch; margin: 9px 0 0; color: var(--ink-faint); font-size: 11px; line-height: 1.65; }
+    .dropzone .pick-row { display: flex; align-items: center; gap: 9px; margin-top: 15px; }
+    .pick-button, .drawer-primary {
+      height: 37px; display: inline-flex; align-items: center; justify-content: center; padding: 0 13px; border-radius: 9px; cursor: pointer; font-size: 11px; font-weight: 650;
+    }
+    .pick-button { border: 1px solid var(--line-strong); background: var(--paper-strong); color: var(--ink); }
+    .pick-button:hover { border-color: #aebbb1; }
+    .dropzone small { color: var(--ink-faint); font-size: 10px; }
+    .selected-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .selected-files:empty { display: none; }
+    .file-chip { max-width: 240px; padding: 5px 8px; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink-soft); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .source-pane { min-height: 276px; }
+    .source-form { padding: 15px; border: 1px solid var(--line); border-radius: 14px; background: #f6f4ed; }
+    .source-form label { display: block; margin-bottom: 7px; color: var(--ink-soft); font-size: 11px; font-weight: 650; }
+    .source-form input[type="url"], .source-form textarea {
+      width: 100%; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--paper-strong); color: var(--ink); font-size: 12px;
+    }
+    .source-form input[type="url"] { height: 41px; padding: 0 11px; }
+    .source-form textarea { min-height: 124px; padding: 10px 11px; resize: vertical; line-height: 1.65; }
+    .source-form .form-action { display: flex; align-items: center; gap: 10px; margin-top: 11px; }
+    .source-form .form-action small { color: var(--ink-faint); font-size: 10px; line-height: 1.4; }
+    .drawer-primary { border: 0; background: var(--jade); color: #fffaf0; white-space: nowrap; }
+    .drawer-primary:hover { background: var(--jade-deep); }
+    .folder-drop { cursor: default; }
+    .source-feedback { min-height: 17px; margin: 10px 2px 0; color: var(--jade-deep); font-size: 10px; }
+    .drawer-note { margin-top: 16px; padding: 12px 13px; border-left: 2px solid #c39a62; background: #faf1e2; color: #705b3f; font-size: 11px; line-height: 1.6; }
+
+    .assistant-dock {
+      position: absolute; z-index: 24; left: 50%; bottom: 18px; width: min(900px, calc(100% - 100px)); transform: translateX(-50%);
+    }
+    .session-dock-button {
+      width: 100%; height: 54px; display: flex; align-items: center; gap: 11px; padding: 0 12px 0 15px;
+      border: 1px solid var(--line-strong); border-radius: 16px; background: rgba(255,253,247,0.96);
+      box-shadow: 0 9px 30px rgba(36,46,40,0.13), 0 1px 3px rgba(36,46,40,0.08); cursor: pointer; text-align: left;
+      backdrop-filter: blur(12px);
+    }
+    .session-dock-button:hover { border-color: #a6b9ae; transform: translateY(-1px); }
+    .assistant-glyph { width: 31px; height: 31px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--jade-pale); color: var(--jade-deep); }
+    .session-dock-copy { min-width: 0; display: flex; align-items: baseline; gap: 8px; flex: 1; }
+    .session-dock-copy strong { font: 650 14px/1.2 var(--serif); white-space: nowrap; }
+    .session-dock-copy span { overflow: hidden; color: var(--ink-faint); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .dock-scope { margin-left: auto; padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-muted); color: var(--ink-soft); font-size: 10px; font-weight: 600; white-space: nowrap; }
+    .dock-expand { display: inline-flex; align-items: center; gap: 5px; color: var(--jade-deep); font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .app-shell[data-pending="no"] .assistant-dock { width: min(900px, calc(100% - 100px)); }
+
+    .assistant-panel {
+      position: absolute; z-index: 35; left: 50%; bottom: 18px; width: min(820px, calc(100% - 70px)); height: 560px; display: flex; flex-direction: column; overflow: hidden;
+      border: 1px solid var(--line-strong); border-radius: 19px; background: var(--paper-strong); box-shadow: 0 22px 75px rgba(27,37,31,0.27); transform: translateX(-50%); animation: rise 150ms ease-out;
+    }
+    .assistant-head { height: 60px; flex: none; display: flex; align-items: center; gap: 11px; padding: 0 16px 0 18px; border-bottom: 1px solid var(--line); }
+    .assistant-head strong { font: 650 16px/1.2 var(--serif); }
+    .assistant-head .dock-scope { margin-left: 3px; }
+    .assistant-head .close-button { margin-left: auto; }
+    .assistant-messages { flex: 1; overflow-y: auto; padding: 23px 25px; background: #f8f5ed; }
+    .message { max-width: 86%; margin-bottom: 17px; }
+    .message.user { margin-left: auto; }
+    .message-label { margin-bottom: 5px; color: var(--ink-faint); font-size: 10px; }
+    .message.user .message-label { text-align: right; }
+    .bubble { padding: 11px 14px; border: 1px solid var(--line); border-radius: 4px 13px 13px 13px; background: var(--paper-strong); font-size: 12px; line-height: 1.7; }
+    .message.user .bubble { border-color: #cddcd5; border-radius: 13px 4px 13px 13px; background: var(--jade-pale); }
+    .assistant-composer { flex: none; padding: 12px 14px 13px; border-top: 1px solid var(--line); background: var(--paper-strong); }
+    .composer-box { display: flex; align-items: center; gap: 10px; padding: 8px 9px 8px 13px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--paper); }
+    .composer-box:focus-within { border-color: rgba(24,87,71,0.5); box-shadow: 0 0 0 3px rgba(24,87,71,0.07); background: var(--paper-strong); }
+    .composer-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 12px; }
+    .composer-send { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--jade); color: #fffaf0; cursor: pointer; }
+    .composer-foot { display: flex; align-items: center; gap: 7px; padding: 7px 3px 0; color: var(--ink-faint); font-size: 10px; }
+
+    .workspace {
+      position: absolute; z-index: 42; inset: 0; display: flex; flex-direction: column; background: var(--paper); animation: fade 150ms ease-out;
+    }
+    .workspace-top {
+      height: 60px; flex: none; display: flex; align-items: center; gap: 15px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--paper-strong);
+    }
+    .back-button { display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; cursor: pointer; color: var(--ink-soft); font-size: 12px; }
+    .back-button:hover { color: var(--ink); }
+    .workspace-crumb { padding-left: 15px; border-left: 1px solid var(--line-strong); color: var(--ink-faint); font-size: 12px; }
+    .workspace-top .workspace-search { margin-left: auto; width: 320px; height: 35px; }
+    .workspace-top .global-search kbd { display: none; }
+    .scope-badge { padding: 5px 9px; border-radius: 7px; background: var(--jade-pale); color: var(--jade-deep); font-size: 10px; font-weight: 650; }
+    .workspace-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); }
+    .workspace-list { padding: 21px 17px; overflow: auto; border-right: 1px solid var(--line); background: #f5f2e9; }
+    .tag-summary { padding: 5px 7px 17px; border-bottom: 1px solid var(--line); }
+    .tag-summary h2 { margin: 0; font: 650 24px/1.25 var(--serif); }
+    .tag-summary p { margin: 7px 0 0; color: var(--ink-faint); font-size: 11px; }
+    .result-row { width: 100%; padding: 17px 11px; border: 0; border-bottom: 1px solid var(--line); background: transparent; cursor: pointer; text-align: left; }
+    .result-row:hover, .result-row.selected { background: rgba(255,253,247,0.9); }
+    .result-row.selected { box-shadow: inset 2px 0 var(--jade); }
+    .result-title { display: flex; align-items: center; gap: 7px; font: 650 15px/1.35 var(--serif); }
+    .alert-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
+    .result-summary { margin: 6px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.6; }
+    .result-meta { margin-top: 8px; color: var(--ink-faint); font-size: 10px; }
+    .reader { padding: 32px clamp(28px, 5vw, 75px) 50px; overflow: auto; }
+    .reader-inner { max-width: 760px; }
+    .reader-kicker { color: var(--jade); font: 650 10px/1 var(--latin); letter-spacing: 0.15em; }
+    .reader h1 { margin: 9px 0 0; font: 600 33px/1.25 var(--serif); }
+    .reader-meta { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+    .reader-meta span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink-soft); font-size: 10px; }
+    .reader-rule { height: 1px; margin: 24px 0; background: var(--line); }
+    .reader h3 { margin: 24px 0 7px; font: 650 16px/1.4 var(--serif); }
+    .reader p { margin: 0 0 12px; color: #38453f; font-size: 13px; line-height: 1.9; }
+    .citation { display: inline-grid; place-items: center; min-width: 19px; height: 19px; margin-left: 3px; padding: 0 5px; border: 0; border-radius: 6px; background: var(--jade-pale); color: var(--jade-deep); cursor: pointer; font: 650 10px/1 var(--sans); vertical-align: 1px; }
+
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes slide { from { transform: translateX(20px); opacity: 0; } }
+    @keyframes rise { from { transform: translateY(-5px); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; } }
+
+    @media (max-width: 1050px) {
+      .home-grid { grid-template-columns: 1fr; }
+      .side-column { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+      .brand { min-width: auto; }
+      .header-actions .quiet-button { display: none; }
+    }
+    @media (max-width: 760px) {
+      .proto-bar { align-items: flex-start; flex-wrap: wrap; }
+      .proto-spacer { display: none; }
+      .proto-control { width: 100%; overflow-x: auto; }
+      .app-header { height: auto; min-height: 64px; flex-wrap: wrap; padding: 12px 16px; gap: 10px; }
+      .global-search { order: 3; max-width: none; width: 100%; flex-basis: 100%; }
+      .home { padding: 24px 17px 28px; }
+      .continue-card { padding: 25px 21px; }
+      .continue-title { font-size: 29px; }
+      .continue-bottom { align-items: flex-start; flex-direction: column; }
+      .continue-button { margin-left: 0; }
+      .tag-grid, .side-column { grid-template-columns: 1fr; }
+      .workspace-body { grid-template-columns: 1fr; }
+      .workspace-list { display: none; }
+      .workspace-top .workspace-search { width: 180px; }
+      .assistant-dock { width: calc(100% - 26px); bottom: 12px; }
+      .session-dock-copy span, .dock-scope { display: none; }
+      .assistant-panel { width: calc(100% - 22px); height: min(560px, 78vh); bottom: 12px; }
+      .ingest-drawer { width: 100%; padding: 24px 20px; }
+      .source-modes { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-bar" aria-label="原型控制">
+    <span class="proto-title">IP 知识库 · 工作首页</span>
+    <span class="proto-note">交互原型，示例内容</span>
+    <span class="proto-spacer"></span>
+    <div class="proto-control">
+      <span class="proto-label">待确认批次</span>
+      <div class="segmented" role="group" aria-label="切换待确认批次入口">
+        <button type="button" data-pending-choice="yes" aria-pressed="true">首页入口</button>
+        <button type="button" data-pending-choice="no" aria-pressed="false">只在整理会话中出现</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="app-shell" id="appShell" data-pending="yes">
+    <header class="app-header">
+      <div class="brand" aria-label="IP 知识库">
+        <span class="brand-mark">知</span>
+        <span class="brand-copy"><strong>IP 知识库</strong><span>Knowledge folio</span></span>
+      </div>
+
+      <label class="global-search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span class="sr-only">查找主题或标签</span>
+        <input id="globalSearch" type="search" autocomplete="off" placeholder="查找主题或标签" aria-controls="searchSuggestions">
+        <kbd>⌘ K</kbd>
+      </label>
+
+      <div class="header-actions">
+        <button class="quiet-button" type="button" id="allTagsButton">全部标签</button>
+        <button class="pending-button" type="button" id="pendingButton" aria-expanded="false" aria-controls="pendingPopover">
+          <span class="dot" aria-hidden="true"></span>待确认 <b>3</b> 批
+        </button>
+        <span class="avatar" title="当前使用者" aria-label="当前使用者">许</span>
+      </div>
+    </header>
+
+    <section class="home" id="homeView" aria-label="工作首页">
+      <div class="home-grid">
+        <div class="main-column">
+          <section aria-labelledby="continueTitle">
+            <div class="continue-card">
+              <span class="bookmark" aria-hidden="true"></span>
+              <div class="continue-top">
+                <span class="section-kicker">Continue reading</span>
+                <span class="continue-date">今天 10:42 读过</span>
+              </div>
+              <h1 class="continue-title" id="continueTitle">创造性判断</h1>
+              <p class="continue-excerpt">判断技术方案是否显而易见，需要沿着区别特征、实际解决的技术问题和技术启示逐层核对，并区分不同审查阶段与程序中的判断差异。</p>
+              <div class="continue-bottom">
+                <div class="continue-tags" aria-label="本页标签">
+                  <span class="ghost-tag"># 创造性</span>
+                  <span class="ghost-tag"># 答复策略</span>
+                </div>
+                <button class="continue-button" type="button" data-open-tag="创造性">
+                  继续阅读
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="tags-section" aria-labelledby="myTagsTitle">
+            <div class="section-bar">
+              <div>
+                <span class="section-kicker">My tags</span>
+                <h2 class="section-heading" id="myTagsTitle">我的标签</h2>
+              </div>
+              <button class="link-button" type="button" id="showAllTags">全部 24 个标签 →</button>
+            </div>
+            <div class="tag-grid">
+              <button class="topic-tag" type="button" data-open-tag="创造性">
+                <span class="tag-mark">创</span>
+                <span class="tag-copy"><span class="tag-name">创造性</span><span class="tag-detail">核心入口 · 固定</span></span>
+                <span class="tag-count">42</span>
+              </button>
+              <button class="topic-tag" type="button" data-open-tag="权利要求解释">
+                <span class="tag-mark">权</span>
+                <span class="tag-copy"><span class="tag-name">权利要求解释</span><span class="tag-detail">每周查看</span></span>
+                <span class="tag-count">31</span>
+              </button>
+              <button class="topic-tag" type="button" data-open-tag="修改超范围">
+                <span class="tag-mark">修</span>
+                <span class="tag-copy"><span class="tag-name">修改超范围</span><span class="tag-detail">常用主题</span></span>
+                <span class="tag-count">24</span>
+              </button>
+              <button class="topic-tag" type="button" data-open-tag="答复策略">
+                <span class="tag-mark">答</span>
+                <span class="tag-copy"><span class="tag-name">答复策略</span><span class="tag-detail">方法与检查清单</span></span>
+                <span class="tag-count">19</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <aside class="side-column" aria-label="常用动作与最近主题">
+          <section class="ingest-card" aria-labelledby="ingestTitle">
+            <div class="ingest-symbol" aria-hidden="true"><span class="sheet"></span><span class="sheet"></span><span class="sheet"></span></div>
+            <span class="section-kicker">Ingest</span>
+            <h2 id="ingestTitle">整理一份材料</h2>
+            <p>放入文章、判决或决定。先一起讨论关键收获，再更新相关主题页。</p>
+            <button class="ingest-button" type="button" id="openIngest">
+              选择材料
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="ingest-foot"><i></i>原文保持不变，Wiki 更新由你确认</div>
+          </section>
+
+          <section class="recent-section" aria-labelledby="recentTitle">
+            <div class="recent-head">
+              <div>
+                <span class="section-kicker">Recently opened</span>
+                <h2 class="section-heading" id="recentTitle">最近主题</h2>
+              </div>
+              <button class="link-button" type="button">历史 →</button>
+            </div>
+            <div class="recent-list">
+              <button class="recent-item" type="button" data-open-tag="现有技术">
+                <span class="recent-index">01</span>
+                <span class="recent-copy"><span class="recent-title">现有技术抗辩</span><span class="recent-meta">昨天 · 从“现有技术”进入</span></span>
+                <span class="recent-arrow">↗</span>
+              </button>
+              <button class="recent-item" type="button" data-open-tag="外观设计">
+                <span class="recent-index">02</span>
+                <span class="recent-copy"><span class="recent-title">外观设计相同与近似</span><span class="recent-meta">12月20日 · 两页对照</span></span>
+                <span class="recent-arrow">↗</span>
+              </button>
+              <button class="recent-item" type="button" data-open-tag="单一性">
+                <span class="recent-index">03</span>
+                <span class="recent-copy"><span class="recent-title">单一性与分案</span><span class="recent-meta">12月18日 · 停在“特殊情况”</span></span>
+                <span class="recent-arrow">↗</span>
+              </button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <div class="pending-popover" id="pendingPopover" hidden>
+      <div class="popover-title"><span class="dot" aria-hidden="true"></span>3 批 Wiki 更新待确认</div>
+      <p class="popover-note">只有你确认后，修改才会出现在日常知识里。</p>
+      <div class="batch-item"><strong>新判决 → 创造性判断</strong><span>新增 1 处依据 · 出现 1 处冲突</span></div>
+      <div class="batch-item"><strong>指南修订 → 修改超范围</strong><span>结论与适用时间需要确认</span></div>
+      <div class="batch-item"><strong>新文章 → 答复策略</strong><span>仅补充关系与索引，可集中确认</span></div>
+      <button class="popover-primary" type="button" id="openPending">进入待确认</button>
+    </div>
+
+    <div class="drawer-scrim" id="drawerScrim" hidden></div>
+    <aside class="ingest-drawer" id="ingestDrawer" aria-labelledby="drawerTitle" hidden>
+      <div class="drawer-head">
+        <div>
+          <span class="section-kicker">New ingest</span>
+          <h2 id="drawerTitle">整理一份材料</h2>
+        </div>
+        <button class="close-button" type="button" data-close-drawer aria-label="关闭">×</button>
+      </div>
+      <p class="drawer-lead">原始材料会完整保存在 Raw 中，保持不变。Wiki 如何更新，由讨论和确认共同决定。</p>
+      <div class="ingest-steps" aria-label="整理步骤">
+        <span class="ingest-step active">01 放入原始材料</span>
+        <span class="ingest-step">02 讨论关键收获</span>
+        <span class="ingest-step">03 确认 Wiki 更新</span>
+      </div>
+      <div class="source-modes" role="tablist" aria-label="材料来源">
+        <button class="source-mode active" type="button" data-source-mode="file" aria-pressed="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 3.5h9l5 5V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5"/><path d="M14 3.5v5h5" stroke="currentColor" stroke-width="1.5"/></svg>
+          <span><strong>拖入文件</strong><span>PDF、Word、Markdown</span></span>
+        </button>
+        <button class="source-mode" type="button" data-source-mode="folder" aria-pressed="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 7.5h6l2-2h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+          <span><strong>选择文件夹</strong><span>按目录批量带入</span></span>
+        </button>
+        <button class="source-mode" type="button" data-source-mode="link" aria-pressed="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9.5 14.5 14.5 9.5M8 16l-1.3 1.3a3.2 3.2 0 0 1-4.5-4.5L5.5 9.5A3.2 3.2 0 0 1 10 10m9.5-2.1 1.3-1.3a3.2 3.2 0 0 1 4.5 4.5l-3.3 3.3a3.2 3.2 0 0 1-4.5-.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" transform="translate(-1.8 0)"/></svg>
+          <span><strong>网页链接</strong><span>由 DSH 读取并保存快照</span></span>
+        </button>
+        <button class="source-mode" type="button" data-source-mode="text" aria-pressed="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 10h14M5 14h9M5 18h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span><strong>粘贴原文</strong><span>选区、摘录或纯文本</span></span>
+        </button>
+      </div>
+
+      <div class="source-pane" id="sourceFile" role="tabpanel">
+        <div class="dropzone" id="fileDrop">
+          <svg width="37" height="37" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 3.5h9l5 5V20a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" stroke="#365d50" stroke-width="1.4"/><path d="M14 3.5v5h5M8 13h8M8 16.5h6" stroke="#365d50" stroke-width="1.4" stroke-linecap="round"/></svg>
+          <strong>把文件拖到这里</strong>
+          <p>也可以从文章、判决或决定所在位置选择文件。原始文件会进入 Raw，内容不被改写。</p>
+          <input type="file" id="fileInput" class="sr-only" multiple aria-label="选择原始文件">
+          <div class="pick-row"><label class="pick-button" for="fileInput">选择文件</label><small>可一次选择多份</small></div>
+        </div>
+        <div class="selected-files" id="fileList" aria-live="polite"></div>
+      </div>
+
+      <div class="source-pane" id="sourceFolder" role="tabpanel" hidden>
+        <div class="dropzone folder-drop">
+          <svg width="37" height="37" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 7.5h6l2-2h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" stroke="#365d50" stroke-width="1.4" stroke-linejoin="round"/></svg>
+          <strong>选择要带入的材料目录</strong>
+          <p>浏览器不会直接读取粘贴的本地路径。由你选择目录并授权后，系统只报告其中支持的文件。</p>
+          <input type="file" id="folderInput" class="sr-only" webkitdirectory multiple aria-label="选择材料文件夹">
+          <div class="pick-row"><label class="pick-button" for="folderInput">选择文件夹</label><small>无需填写路径</small></div>
+        </div>
+        <div class="selected-files" id="folderList" aria-live="polite"></div>
+      </div>
+
+      <div class="source-pane" id="sourceLink" role="tabpanel" hidden>
+        <div class="source-form">
+          <label for="urlInput">网页链接</label>
+          <input id="urlInput" type="url" placeholder="https://…" autocomplete="off">
+          <div class="form-action"><button class="drawer-primary" type="button" data-proto-read="url">添加链接</button><small>DSH 读取公开页面并保存快照；需要登录时改用 PDF 或当前页面内容。</small></div>
+        </div>
+      </div>
+
+      <div class="source-pane" id="sourceText" role="tabpanel" hidden>
+        <div class="source-form">
+          <label for="pastedText">原文或摘录</label>
+          <textarea id="pastedText" placeholder="把正在阅读的段落粘贴到这里…"></textarea>
+          <div class="form-action"><button class="drawer-primary" type="button" data-proto-read="text">作为材料继续</button><small>保留当前文本，再补充来源与讨论重点。</small></div>
+        </div>
+      </div>
+
+      <div class="source-feedback" id="sourceFeedback" aria-live="polite"></div>
+      <div class="drawer-note">读取后不会立刻修改知识。智能体会先说明它认为值得沉淀的要点，与你确认方向后再形成 Wiki 修改批次。</div>
+    </aside>
+
+    <div class="workspace-scrim" id="workspaceScrim" hidden></div>
+    <section class="workspace" id="tagWorkspace" aria-label="标签工作区" hidden>
+      <div class="workspace-top">
+        <button class="back-button" type="button" id="backHome">← 返回首页</button>
+        <span class="workspace-crumb">标签 / <strong id="workspaceTag">创造性</strong></span>
+        <label class="global-search workspace-search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span class="sr-only">在当前标签中筛选</span>
+          <input type="search" value="" placeholder="在“创造性”中筛选">
+        </label>
+        <span class="scope-badge">当前标签</span>
+        <button class="link-button" type="button">扩大到全库</button>
+      </div>
+      <div class="workspace-body">
+        <aside class="workspace-list">
+          <div class="tag-summary"><h2 id="tagHeading">创造性</h2><p><span id="tagCount">42</span> 个页面 · 可用知识</p></div>
+          <button class="result-row selected" type="button">
+            <span class="result-title">创造性判断 <span class="alert-dot" title="有冲突需要查看"></span></span>
+            <p class="result-summary">沿区别特征、实际解决的技术问题和技术启示逐层判断，并注明程序差异。</p>
+            <span class="result-meta">今天更新 · 1 处冲突</span>
+          </button>
+          <button class="result-row" type="button">
+            <span class="result-title">技术启示的认定</span>
+            <p class="result-summary">现有技术是否给出改进动机，以及哪些理由不足以单独成立。</p>
+            <span class="result-meta">12月20日更新</span>
+          </button>
+          <button class="result-row" type="button">
+            <span class="result-title">预料不到的技术效果</span>
+            <p class="result-summary">如何区分质量、数量与性质上的预料不到，以及举证时需要说明什么。</p>
+            <span class="result-meta">12月17日更新</span>
+          </button>
+        </aside>
+        <article class="reader">
+          <div class="reader-inner">
+            <span class="reader-kicker">CURRENT SYNTHESIS</span>
+            <h1>创造性判断</h1>
+            <div class="reader-meta"><span>标签：创造性</span><span>今天更新</span><span>1 处冲突</span></div>
+            <div class="reader-rule"></div>
+            <h3>当前认识</h3>
+            <p>判断要求保护的技术方案是否显而易见，需要依次核对区别特征、实际解决的技术问题，以及现有技术是否给出了改进启示。<button class="citation" type="button" aria-label="查看依据 1">1</button></p>
+            <h3>适用条件与例外</h3>
+            <p>不同审查阶段、无效程序与侵权判断中的问题框架并不完全相同。引用结论时，应同时说明所处理的程序与待证事实。<button class="citation" type="button" aria-label="查看依据 2">2</button></p>
+            <h3>仍有的分歧</h3>
+            <p>对同一区别特征是否当然带来预料不到的技术效果，现有来源存在不同处理。点击冲突标记可以并排比较两种立场及其条件。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <div class="assistant-dock" id="assistantDock">
+      <button class="session-dock-button" type="button" id="openAssistant" aria-expanded="false" aria-controls="assistantPanel">
+        <span class="assistant-glyph" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5.5 5.5h13a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2h-7.1l-4.6 3v-3H5.5a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </span>
+        <span class="session-dock-copy"><strong>问知识库</strong><span>查知识、比较观点，或继续整理当前材料</span></span>
+        <span class="dock-scope">范围：全库</span>
+        <span class="dock-expand">展开 <span aria-hidden="true">↑</span></span>
+      </button>
+    </div>
+
+    <section class="assistant-panel" id="assistantPanel" aria-label="DSH 知识库会话" hidden>
+      <div class="assistant-head">
+        <span class="assistant-glyph" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5.5 5.5h13a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2h-7.1l-4.6 3v-3H5.5a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </span>
+        <strong>DSH 知识库会话</strong>
+        <span class="dock-scope">范围：全库</span>
+        <button class="close-button" type="button" id="closeAssistant" aria-label="收起会话">×</button>
+      </div>
+      <div class="assistant-messages">
+        <div class="message user">
+          <div class="message-label">你</div>
+          <div class="bubble">“创造性判断”和“技术启示的认定”现在有什么主要区别？</div>
+        </div>
+        <div class="message">
+          <div class="message-label">知识库助手 · 4 个依据</div>
+          <div class="bubble">“创造性判断”给出完整的判断顺序；“技术启示的认定”只展开其中一个环节。前者适合作为入口，后者适合核对现有技术是否给出了明确改进动机。两页在“程序差异”上的适用范围需要区分。</div>
+        </div>
+      </div>
+      <div class="assistant-composer">
+        <div class="composer-box">
+          <input type="text" aria-label="向知识库提问" placeholder="继续问，或让我比较、整理、查找依据…">
+          <button class="composer-send" type="button" aria-label="发送">↑</button>
+        </div>
+        <div class="composer-foot"><span>使用真正的 DSH 会话</span><span>·</span><span>回答会带上依据和适用范围</span></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const shell = document.getElementById('appShell');
+    const pendingButton = document.getElementById('pendingButton');
+    const pendingPopover = document.getElementById('pendingPopover');
+    const drawer = document.getElementById('ingestDrawer');
+    const drawerScrim = document.getElementById('drawerScrim');
+    const workspace = document.getElementById('tagWorkspace');
+    const workspaceScrim = document.getElementById('workspaceScrim');
+    const globalSearch = document.getElementById('globalSearch');
+    const assistantDock = document.getElementById('assistantDock');
+    const assistantPanel = document.getElementById('assistantPanel');
+
+    function selectPending(choice) {
+      shell.dataset.pending = choice;
+      document.querySelectorAll('[data-pending-choice]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.pendingChoice === choice));
+      });
+      if (choice === 'no') closePending();
+    }
+
+    function closePending() {
+      pendingPopover.hidden = true;
+      pendingButton.setAttribute('aria-expanded', 'false');
+    }
+
+    function openIngest() {
+      closePending();
+      closeAssistant();
+      drawer.hidden = false;
+      drawerScrim.hidden = false;
+    }
+
+    function closeIngest() {
+      drawer.hidden = true;
+      drawerScrim.hidden = true;
+    }
+
+    function openAssistant() {
+      closePending();
+      closeIngest();
+      assistantDock.hidden = true;
+      assistantPanel.hidden = false;
+      document.getElementById('openAssistant').setAttribute('aria-expanded', 'true');
+    }
+
+    function closeAssistant() {
+      assistantPanel.hidden = true;
+      assistantDock.hidden = false;
+      document.getElementById('openAssistant').setAttribute('aria-expanded', 'false');
+    }
+
+    function openTag(tag) {
+      closePending();
+      const counts = { '创造性': 42, '权利要求解释': 31, '修改超范围': 24, '答复策略': 19, '现有技术': 17, '外观设计': 14, '单一性': 11 };
+      document.getElementById('workspaceTag').textContent = tag;
+      document.getElementById('tagHeading').textContent = tag;
+      document.getElementById('tagCount').textContent = String(counts[tag] ?? 18);
+      const scopeInput = document.querySelector('.workspace-search input');
+      scopeInput.placeholder = `在“${tag}”中筛选`;
+      workspace.hidden = false;
+      workspaceScrim.hidden = false;
+    }
+
+    function closeTag() {
+      workspace.hidden = true;
+      workspaceScrim.hidden = true;
+    }
+
+    document.querySelectorAll('[data-pending-choice]').forEach((button) => {
+      button.addEventListener('click', () => selectPending(button.dataset.pendingChoice));
+    });
+
+    pendingButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const open = pendingPopover.hidden;
+      pendingPopover.hidden = !open;
+      pendingButton.setAttribute('aria-expanded', String(open));
+    });
+
+    pendingPopover.addEventListener('click', (event) => event.stopPropagation());
+    document.addEventListener('click', closePending);
+
+    document.getElementById('openIngest').addEventListener('click', openIngest);
+    document.querySelector('[data-close-drawer]').addEventListener('click', closeIngest);
+    drawerScrim.addEventListener('click', closeIngest);
+
+    document.querySelectorAll('[data-open-tag]').forEach((button) => {
+      button.addEventListener('click', () => openTag(button.dataset.openTag));
+    });
+    document.getElementById('backHome').addEventListener('click', closeTag);
+    workspaceScrim.addEventListener('click', closeTag);
+
+    document.getElementById('allTagsButton').addEventListener('click', () => openTag('全部标签'));
+    document.getElementById('showAllTags').addEventListener('click', () => openTag('全部标签'));
+    document.getElementById('openPending').addEventListener('click', () => {
+      pendingPopover.hidden = true;
+      pendingButton.setAttribute('aria-expanded', 'false');
+      openTag('待确认');
+    });
+
+    globalSearch.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || globalSearch.value.trim() === '') return;
+      openTag(globalSearch.value.trim());
+    });
+
+    document.getElementById('openAssistant').addEventListener('click', openAssistant);
+    document.getElementById('closeAssistant').addEventListener('click', closeAssistant);
+
+    function selectSourceMode(mode) {
+      document.querySelectorAll('[data-source-mode]').forEach((button) => {
+        const active = button.dataset.sourceMode === mode;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+      for (const name of ['File', 'Folder', 'Link', 'Text']) {
+        document.getElementById(`source${name}`).hidden = name.toLowerCase() !== mode;
+      }
+      document.getElementById('sourceFeedback').textContent = '';
+    }
+
+    function renderFiles(container, files, folder = false) {
+      container.replaceChildren();
+      const list = Array.from(files || []);
+      const shown = list.slice(0, 8);
+      for (const file of shown) {
+        const chip = document.createElement('span');
+        chip.className = 'file-chip';
+        chip.textContent = folder ? (file.webkitRelativePath || file.name).split('/')[0] : file.name;
+        container.append(chip);
+      }
+      if (list.length > shown.length) {
+        const more = document.createElement('span');
+        more.className = 'file-chip';
+        more.textContent = `另有 ${list.length - shown.length} 份`;
+        container.append(more);
+      }
+    }
+
+    document.querySelectorAll('[data-source-mode]').forEach((button) => {
+      button.addEventListener('click', () => selectSourceMode(button.dataset.sourceMode));
+    });
+
+    document.getElementById('fileInput').addEventListener('change', (event) => {
+      renderFiles(document.getElementById('fileList'), event.target.files);
+    });
+
+    const fileDrop = document.getElementById('fileDrop');
+    fileDrop.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      fileDrop.classList.add('dragging');
+    });
+    fileDrop.addEventListener('dragleave', () => fileDrop.classList.remove('dragging'));
+    fileDrop.addEventListener('drop', (event) => {
+      event.preventDefault();
+      fileDrop.classList.remove('dragging');
+      renderFiles(document.getElementById('fileList'), event.dataTransfer.files);
+      document.getElementById('sourceFeedback').textContent = `已接收 ${event.dataTransfer.files.length} 份文件（原型只展示交互，尚未读取内容）`;
+    });
+
+    document.getElementById('folderInput').addEventListener('change', (event) => {
+      renderFiles(document.getElementById('folderList'), event.target.files, true);
+      document.getElementById('sourceFeedback').textContent = '已选择目录；正式版本会先列出支持与跳过的文件，再由你确认。';
+    });
+
+    document.querySelectorAll('[data-proto-read]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const kind = button.dataset.protoRead;
+        const input = kind === 'url' ? document.getElementById('urlInput') : document.getElementById('pastedText');
+        if (input.value.trim() === '') {
+          input.focus();
+          document.getElementById('sourceFeedback').textContent = kind === 'url' ? '请先粘贴网页链接。' : '请先粘贴原文。';
+          return;
+        }
+        document.getElementById('sourceFeedback').textContent = kind === 'url' ? '原型：正式版本将交给 DSH 读取页面并保存原文快照。' : '原型：正式版本将把这段文本作为原始材料继续讨论。';
+      });
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        globalSearch.focus();
+      }
+      if (event.key === 'Escape') {
+        closePending();
+        closeIngest();
+        closeTag();
+        closeAssistant();
+      }
+    });
+
+    // Direct views make the prototype easy to review without clicking through.
+    const preview = new URLSearchParams(window.location.search).get('view');
+    const previewSource = new URLSearchParams(window.location.search).get('source');
+    if (preview === 'tag') openTag('创造性');
+    if (preview === 'ingest') openIngest();
+    if (preview === 'chat') openAssistant();
+    if (preview === 'pending') {
+      pendingPopover.hidden = false;
+      pendingButton.setAttribute('aria-expanded', 'true');
+    }
+    if (previewSource && ['file', 'folder', 'link', 'text'].includes(previewSource)) selectSourceMode(previewSource);
+  </script>
+</body>
+</html>

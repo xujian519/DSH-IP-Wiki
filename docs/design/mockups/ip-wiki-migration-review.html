@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IP 知识库 · 旧知识迁入复核原型</title>
+  <style>
+    :root{--canvas:#ebe7dc;--paper:#faf8f1;--paper-strong:#fffdf7;--paper-muted:#f0ece1;--ink:#17221e;--ink-soft:#4f5d56;--ink-faint:#7f8a83;--line:#dcd6c8;--line-strong:#c9c2b3;--jade:#185747;--jade-deep:#12463a;--jade-pale:#dce8e2;--amber:#aa6c22;--amber-pale:#f4e6d0;--rose:#a34a40;--rose-pale:#f6e3df;--sans:"Avenir Next","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;--serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",serif;--latin:"Iowan Old Style","Palatino Linotype",Georgia,serif;--shadow:0 20px 70px rgba(42,48,42,.13),0 2px 8px rgba(42,48,42,.06)}
+    *{box-sizing:border-box}html{min-width:320px;background:var(--canvas)}body{margin:0;min-height:100vh;color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;background:radial-gradient(circle at 7% 6%,rgba(24,87,71,.1),transparent 29rem),radial-gradient(circle at 94% 88%,rgba(179,107,32,.07),transparent 28rem),var(--canvas)}button,input,select{font:inherit}button{color:inherit}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--jade);outline-offset:2px}[hidden]{display:none!important}
+    .proto-bar{width:min(1380px,calc(100% - 32px));min-height:40px;margin:16px auto 10px;padding:0 4px;display:flex;align-items:center;gap:12px;color:var(--ink-soft);font-size:12px}.proto-title{color:var(--ink);font-weight:650;letter-spacing:.02em}.proto-note{padding-left:12px;border-left:1px solid rgba(23,34,30,.22)}.proto-spacer{flex:1}
+    .app-shell{position:relative;width:min(1380px,calc(100% - 32px));height:866px;margin:0 auto 28px;overflow:hidden;border:1px solid rgba(92,98,89,.22);border-radius:22px;background:var(--paper);box-shadow:var(--shadow)}
+    .app-header{height:64px;display:flex;align-items:center;gap:18px;padding:0 24px;border-bottom:1px solid var(--line);background:rgba(250,248,241,.97)}.brand{display:flex;align-items:center;gap:10px;min-width:172px}.brand-mark{width:31px;height:34px;display:grid;place-items:center;border-radius:4px 4px 10px 4px;background:var(--jade);color:#fff9eb;font:600 18px/1 var(--serif)}.brand-copy{display:flex;flex-direction:column;line-height:1}.brand-copy strong{font:650 15px/1.2 var(--serif);letter-spacing:.05em}.brand-copy span{margin-top:4px;color:var(--ink-faint);font:600 8px/1 var(--latin);letter-spacing:.15em;text-transform:uppercase}.breadcrumb{display:flex;align-items:center;gap:8px;color:var(--ink-faint);font-size:11px}.breadcrumb b{color:var(--ink-soft);font-weight:650}.header-spacer{flex:1}.progress-copy{display:flex;align-items:center;gap:8px;color:var(--ink-faint);font-size:10px}.progress-copy b{color:var(--ink);font-variant-numeric:tabular-nums}.progress-track{width:96px;height:5px;overflow:hidden;border-radius:99px;background:#e2ddd1}.progress-track i{display:block;height:100%;width:15%;border-radius:inherit;background:var(--jade);transition:width 180ms ease}.quiet-button{height:33px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:var(--ink-soft);cursor:pointer;font-size:11px}.quiet-button:hover{background:rgba(23,34,30,.05);color:var(--ink)}
+    .triage{height:calc(100% - 64px);display:grid;grid-template-columns:218px 316px minmax(0,1fr);min-height:0}.groups{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#f0ece3}.groups-head{padding:21px 16px 13px;border-bottom:1px solid var(--line)}.section-kicker{color:var(--ink-faint);font:650 9px/1 var(--latin);letter-spacing:.16em;text-transform:uppercase}.groups-head h1{margin:7px 0 0;font:650 23px/1.2 var(--serif)}.groups-head p{margin:8px 0 0;color:var(--ink-faint);font-size:9px;line-height:1.55}.group-scroll{flex:1;min-height:0;overflow-y:auto;padding:8px}.group-label{padding:11px 8px 5px;color:var(--ink-faint);font-size:9px;font-weight:700}.group-row{width:100%;display:flex;align-items:center;gap:8px;padding:9px 8px;border:0;border-radius:8px;background:transparent;cursor:pointer;text-align:left}.group-row:hover{background:rgba(255,253,247,.6)}.group-row.selected{background:var(--paper-strong);box-shadow:inset 2px 0 var(--jade),0 2px 7px rgba(42,48,42,.04)}.group-dot{width:24px;height:24px;flex:none;display:grid;place-items:center;border-radius:7px;background:var(--jade-pale);color:var(--jade-deep);font:650 11px/1 var(--serif)}.group-row.warn .group-dot{background:var(--amber-pale);color:#79501e}.group-copy{min-width:0}.group-copy strong{display:block;font:650 12px/1.3 var(--serif)}.group-copy span{display:block;margin-top:2px;color:var(--ink-faint);font-size:8px}.group-count{margin-left:auto;color:var(--ink-faint);font-size:9px}
+    .items{min-height:0;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#f6f3eb}.items-head{padding:19px 16px 12px;border-bottom:1px solid var(--line)}.items-title{display:flex;align-items:center;gap:8px}.items-title h2{margin:0;font:650 19px/1.25 var(--serif)}.items-title span{margin-left:auto;color:var(--ink-faint);font-size:9px}.similar-tag{margin-top:10px;padding:8px 9px;border:1px solid #e1caaa;border-radius:8px;background:#faf0df;color:#735333;font-size:9px;line-height:1.45}.similar-tag button{padding:0;border:0;background:transparent;color:var(--jade);cursor:pointer;font-weight:650}.item-search{height:35px;margin-top:10px;padding:0 9px;border:1px solid var(--line);border-radius:9px;background:var(--paper-strong)}.item-search:focus-within{border-color:rgba(24,87,71,.5);box-shadow:0 0 0 3px rgba(24,87,71,.07)}.item-search input{width:100%;height:100%;border:0;outline:0;background:transparent;font-size:10px}.filter-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}.filter{padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink-faint);cursor:pointer;font-size:8px}.filter.active{border-color:#a6c1b4;background:var(--jade-pale);color:var(--jade-deep);font-weight:650}.item-scroll{flex:1;min-height:0;overflow-y:auto;padding:5px 7px 12px}.item{position:relative;width:100%;padding:12px 10px;border:0;border-radius:9px;background:transparent;cursor:pointer;text-align:left}.item:hover{background:rgba(255,253,247,.65)}.item.selected{background:var(--paper-strong);box-shadow:inset 2px 0 var(--jade),0 2px 9px rgba(42,48,42,.05)}.item-title{display:flex;align-items:flex-start;gap:6px;font:650 12px/1.42 var(--serif)}.item-status{margin-left:auto;flex:none;padding:2px 5px;border-radius:5px;background:var(--amber-pale);color:#76501f;font:650 8px/1.35 var(--sans);white-space:nowrap}.item-status.done{background:var(--jade-pale);color:var(--jade-deep)}.item-excerpt{margin:5px 0 0;color:var(--ink-soft);font-size:9px;line-height:1.5}.item-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;color:var(--ink-faint);font-size:8px}.item-meta .missing{color:#873e35}.empty-items{padding:30px 10px;color:var(--ink-faint);font-size:10px;text-align:center}
+    .review{min-width:0;min-height:0;overflow-y:auto;background:var(--paper-strong)}.review-inner{max-width:800px;margin:0 auto;padding:30px 36px 70px}.review-top{display:flex;align-items:flex-start;gap:12px}.legacy-mark{flex:none;padding:4px 7px;border:1px solid #dfc8a6;border-radius:6px;background:var(--amber-pale);color:#76501f;font-size:8px;font-weight:700}.review h2{margin:8px 0 0;font:650 26px/1.3 var(--serif)}.review-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.review-meta span{padding:4px 7px;border:1px solid var(--line);border-radius:6px;color:var(--ink-soft);font-size:8px}.review-meta .source-ok{border-color:#b4ccc0;background:var(--jade-pale);color:var(--jade-deep)}.review-meta .source-missing{border-color:#deb6af;background:var(--rose-pale);color:#78362f}.original-box{margin-top:20px;padding:18px 19px 17px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}.original-box h3{margin:5px 0 11px;font:650 16px/1.3 var(--serif)}.original-body{color:#35443d;font:400 13px/1.9 var(--serif)}.original-body p{margin:0 0 10px}.original-body p:last-child{margin-bottom:0}.source-row{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:9px}.source-row button{margin-left:auto;padding:0;border:0;background:transparent;color:var(--jade);cursor:pointer;font-weight:650}.provenance{margin-top:12px;padding:11px 12px;border-left:3px solid #b48749;background:#f9f0e0;color:#6c5639;font-size:9px;line-height:1.55}.provenance strong{color:#68471b}
+    .decision{margin-top:21px}.decision-head{display:flex;align-items:flex-end;gap:10px}.decision-head h3{margin:5px 0 0;font:650 18px/1.3 var(--serif)}.decision-head span{margin-left:auto;color:var(--ink-faint);font-size:9px}.decision-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px}.destination{position:relative;display:flex;align-items:flex-start;gap:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);cursor:pointer}.destination:hover{border-color:#aebbb1}.destination input{position:absolute;opacity:0}.destination.selected{border-color:#90b3a5;background:var(--jade-pale);box-shadow:inset 0 0 0 1px rgba(24,87,71,.1)}.dest-radio{width:15px;height:15px;flex:none;margin-top:1px;border:1px solid var(--line-strong);border-radius:50%;background:var(--paper-strong)}.destination.selected .dest-radio{border:4px solid var(--jade)}.destination strong{display:block;font-size:10px}.destination small{display:block;margin-top:3px;color:var(--ink-faint);font-size:8px;line-height:1.4}.merge-target{margin-top:9px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}.merge-target label{display:block;margin-bottom:6px;color:var(--ink-soft);font-size:9px;font-weight:700}.merge-target select{width:100%;height:35px;padding:0 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper-strong);font-size:10px}.merge-target p{margin:7px 0 0;color:var(--ink-faint);font-size:8px;line-height:1.45}.decision-foot{display:flex;align-items:center;gap:9px;margin-top:12px}.decision-foot .help{flex:1;color:var(--ink-faint);font-size:9px}.button{height:34px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--paper);cursor:pointer;font-size:10px}.button:hover{border-color:#aebbb1;background:#fffdf8}.button.primary{border-color:var(--jade);background:var(--jade);color:#fffaf0;font-weight:650}.button.primary:hover{background:var(--jade-deep)}.button:disabled{opacity:.44;cursor:default}.processed{display:flex;align-items:center;gap:11px;margin-top:15px;padding:12px 13px;border:1px solid #aac6b9;border-radius:10px;background:#f3f8f5}.processed .check{width:25px;height:25px;display:grid;place-items:center;border-radius:50%;background:var(--jade);color:white;font-weight:700}.processed p{margin:0;flex:1;color:#36574c;font-size:10px;line-height:1.5}.toast{position:absolute;z-index:20;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;border-radius:11px;background:var(--ink);color:#fbf7ec;box-shadow:0 10px 30px rgba(22,31,27,.25);font-size:10px}.toast button{border:0;background:transparent;color:#d9e8e1;cursor:pointer;font-weight:650}
+    @media(prefers-reduced-motion:reduce){*{transition-duration:.001ms!important;animation-duration:.001ms!important}}@media(max-width:1050px){.triage{grid-template-columns:190px 280px minmax(0,1fr)}.review-inner{padding-left:24px;padding-right:24px}}@media(max-width:800px){.proto-bar{flex-wrap:wrap}.breadcrumb{display:none}.triage{grid-template-columns:1fr}.groups{display:none}.items{max-height:36vh;border-right:0;border-bottom:1px solid var(--line)}.review{min-height:600px}.decision-grid{grid-template-columns:1fr}}
+    .items-head { flex: none; }
+    .item-search { display: flex; align-items: center; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  </style>
+</head>
+<body>
+  <div class="proto-bar"><span class="proto-title">IP 知识库 · 旧知识迁入复核</span><span class="proto-note">交互原型，示例内容</span></div>
+  <main class="app-shell" id="appShell">
+    <header class="app-header">
+      <div class="brand"><span class="brand-mark">知</span><span class="brand-copy"><strong>IP 知识库</strong><span>Knowledge folio</span></span></div>
+      <div class="breadcrumb"><span>首页</span><span>/</span><b>迁入复核</b><span>/</span><span>旧标签</span><span>/</span><b>答复策略</b></div>
+      <span class="header-spacer"></span><div class="progress-copy"><span>已处理 <b id="processedCount">37</b> / 245</span><div class="progress-track"><i id="progressBar"></i></div></div>
+      <button class="quiet-button" type="button">退出复核</button>
+    </header>
+
+    <div class="triage">
+      <aside class="groups" aria-label="迁入分组">
+        <div class="groups-head"><span class="section-kicker">Migration inbox</span><h1>迁入复核</h1><p>按旧标签与来源处理。没有“自动通过全部”。</p></div>
+        <div class="group-scroll">
+          <div class="group-label">旧标签</div>
+          <button class="group-row" type="button"><span class="group-dot">审</span><span class="group-copy"><strong>审查尺度</strong><span>最近使用较多</span></span><span class="group-count">22</span></button>
+          <button class="group-row selected" type="button"><span class="group-dot">答</span><span class="group-copy"><strong>答复策略</strong><span>当前分组</span></span><span class="group-count">18</span></button>
+          <button class="group-row" type="button"><span class="group-dot">检</span><span class="group-copy"><strong>检索经验</strong><span>11 条待复核</span></span><span class="group-count">11</span></button>
+          <button class="group-row" type="button"><span class="group-dot">客</span><span class="group-copy"><strong>客户偏好</strong><span>注意作用范围</span></span><span class="group-count">7</span></button>
+          <div class="group-label">按来源</div>
+          <button class="group-row" type="button"><span class="group-dot">文</span><span class="group-copy"><strong>带本地文件</strong><span>可核对原文</span></span><span class="group-count">153</span></button>
+          <button class="group-row warn" type="button"><span class="group-dot">!</span><span class="group-copy"><strong>来源缺失</strong><span>需要重点核对</span></span><span class="group-count">42</span></button>
+          <div class="group-label">其他</div>
+          <button class="group-row" type="button"><span class="group-dot">未</span><span class="group-copy"><strong>没有旧标签</strong><span>按标题与正文判断</span></span><span class="group-count">14</span></button>
+        </div>
+      </aside>
+
+      <section class="items" aria-label="当前分组的知识">
+        <div class="items-head">
+          <div class="items-title"><h2>答复策略</h2><span>18 条 · 4 条已处理</span></div>
+          <div class="similar-tag">旧标签也可能重复：<strong>答复策略经验</strong> · <button type="button">去标签中心比较 →</button></div>
+          <label class="item-search"><span class="sr-only">筛选旧知识</span><input id="itemSearch" type="search" placeholder="筛选标题或正文…"></label>
+          <div class="filter-row"><button class="filter active" type="button">全部</button><button class="filter" type="button">最近使用</button><button class="filter" type="button">有原文</button><button class="filter" type="button">来源缺失</button></div>
+        </div>
+        <div class="item-scroll" id="itemList">
+          <button class="item selected" type="button" data-item="1"><span class="item-title">答复中先回应技术问题，再补程序问题<span class="item-status">未处理</span></span><p class="item-excerpt">先让审查员理解技术区别及实际效果，比一开始逐条罗列程序瑕疵更容易形成讨论。</p><span class="item-meta"><span>旧类型：经验教训</span><span>· 最近召回 8 次</span><span>· 有原文</span></span></button>
+          <button class="item" type="button" data-item="2"><span class="item-title">常见修改超范围风险的排查顺序<span class="item-status">未处理</span></span><p class="item-excerpt">先区分修改来源，再核对直接且毫无疑义的确定，记录不能接受的中间概括。</p><span class="item-meta"><span>旧类型：方法</span><span>· 最近召回 3 次</span><span>· 有原文</span></span></button>
+          <button class="item" type="button" data-item="3"><span class="item-title">客户不接受扩大修改时的备选路径<span class="item-status">未处理</span></span><p class="item-excerpt">保留原方案、缩小保护范围、继续质疑证据或另案申请之间如何取舍。</p><span class="item-meta"><span>旧类型：决策记录</span><span>· 最近召回 1 次</span><span class="missing">· 来源缺失</span></span></button>
+          <button class="item" type="button" data-item="4"><span class="item-title">减少答复篇幅但保留论证链的删除法<span class="item-status done">已合并</span></span><p class="item-excerpt">删除重复事实，保留法律依据、技术效果和结论之间的连接。</p><span class="item-meta"><span>旧类型：经验教训</span><span>· 最近召回 5 次</span><span>· 已处理</span></span></button>
+          <div class="empty-items" id="emptyItems" hidden>当前筛选下没有待复核条目。</div>
+        </div>
+      </section>
+
+      <section class="review" aria-label="当前迁入知识">
+        <div class="review-inner" id="reviewInner"></div>
+      </section>
+    </div>
+    <div class="toast" id="toast" hidden><span id="toastText"></span><button type="button" id="toastClose">知道了</button></div>
+  </main>
+
+  <script>
+    const items={
+      1:{title:'答复中先回应技术问题，再补程序问题',date:'2026-10-16 最后召回',oldType:'经验教训',source:'有原文 · 本地文件可打开',sourceOk:true,body:'<p>在答复技术问题时，先让审查员理解区别特征带来的实际效果，以及为什么现有技术没有给出相应启示。先把技术问题讲清，再处理程序或文字层面的争议，通常更容易形成有效讨论。</p><p>如果一开始只罗列程序问题，审查员可能无法理解后续技术论证为什么重要。答复顺序应当服务于论证目标，而不是机械遵循“程序、实体、证据”的顺序。</p>',prov:'旧库 A 与旧库 B 都有这条记录，正文完全一致。旧标签“答复策略”与“答复策略经验”可能相近，但迁移时不自动合并。',suggest:'“答复策略：先讲技术问题”可能是相关主题；系统只给出候选，不自动合并。'},
+      2:{title:'常见修改超范围风险的排查顺序',date:'2026-10-12 最后召回',oldType:'方法',source:'有原文 · 本地文件可打开',sourceOk:true,body:'<p>先确认这次修改从哪里产生，是主动修改、答复审查意见时的修改，还是复审或无效程序中的修改。再逐项核对修改内容能否从原申请文件中直接且毫无疑义地确定。</p><p>对于从实施例概括到权利要求、删除中间要素或改变数值范围，要单独检查是否增加了新的技术内容，不能只用原说明书中出现过相同词语作为通过依据。</p>',prov:'只出现在旧库 A，旧库 B 没有这条正文。保留原来源和时间，不补猜旧分类。',suggest:'旧库已经有“修改超范围”主题页；合并前仍需在批次中比较当前认识与适用条件。'},
+      3:{title:'客户不接受扩大修改时的备选路径',date:'2026-10-08 最后召回',oldType:'决策记录',source:'来源缺失 · 旧文件路径无法打开',sourceOk:false,body:'<p>如果客户不同意通过扩大修改解决清楚支持问题，可以先保留原方案并将保护范围收回到能够从原文直接确定的实施例，同时评估继续质疑现有证据、申请分案或另案申请的时间与成本。</p><p>本记录的原始邮件已无法从旧路径打开。迁移时不能据此恢复客户身份或具体案件事实。</p>',prov:'只出现在旧库 B。原文件链接已失效；知识正文保留，但正式使用前需要核对作用范围，并判断是否含客户信息。',suggest:'可能只适合保留为历史资料；如果要提升为通用方法，需要先去掉客户与具体案件信息。'},
+      4:{title:'减少答复篇幅但保留论证链的删除法',date:'2026-10-18 已处理',oldType:'经验教训',source:'有原文 · 本地文件可打开',sourceOk:true,body:'<p>删除重复事实和重复结论，但不要删除事实、法律依据、技术效果和最终结论之间的连接。压缩后逐段检查读者是否仍能从前一段自然走到后一段。</p>',prov:'已处理：合并到现有主题页“答复策略：如何压缩篇幅”，原始条目保留为迁移来源。',suggest:'已完成，当前页面只用于查看依据和变更记录。'}
+    };
+    let selectedItem='1', pendingDecision='', processed=37;
+    const destinations=[['independent','确认为独立知识页','内容已能独立回答问题，且不重复'],['merge','合并到已有主题','进入普通 Wiki 更新批次'],['history','仅保留为历史资料','不再进入日常知识浏览'],['defer','暂缓处理','保留在旧标签分组，之后再看']];
+
+    function renderItem(id){
+      selectedItem=id;pendingDecision='';
+      document.querySelectorAll('.item').forEach(item=>item.classList.toggle('selected',item.dataset.item===id));
+      const item=items[id];
+      document.getElementById('reviewInner').innerHTML=`
+        <div class="review-top"><span class="legacy-mark">迁入待复核</span><div><span class="section-kicker">Legacy knowledge</span><h2>${item.title}</h2></div></div>
+        <div class="review-meta"><span>旧类型：${item.oldType}</span><span>${item.date}</span><span class="${item.sourceOk?'source-ok':'source-missing'}">${item.source}</span></div>
+        <section class="original-box"><span class="section-kicker">Original body</span><h3>旧库原文</h3><div class="original-body">${item.body}</div><div class="source-row"><span>${item.source}</span><button type="button">查看来源信息</button></div></section>
+        <div class="provenance"><strong>迁移记录：</strong>${item.prov}</div>
+        <div class="provenance" style="border-left-color:#7da697;background:#edf4f0;color:#36564b"><strong>可能对应：</strong>${item.suggest}</div>
+        <section class="decision"><div class="decision-head"><div><span class="section-kicker">Your decision</span><h3>这条知识接下来去哪里？</h3></div><span>不预先选择</span></div>
+          <div class="decision-grid" id="destinationGrid">${destinations.map(([value,title,desc])=>`<label class="destination" data-destination="${value}"><input type="radio" name="destination" value="${value}"><span class="dest-radio"></span><span><strong>${title}</strong><small>${desc}</small></span></label>`).join('')}</div>
+          <div class="merge-target" id="mergeTarget" hidden><label for="targetTheme">选择已有主题页</label><select id="targetTheme"><option value="">请选择目标主题…</option><option>答复策略：先讲技术问题</option><option>修改超范围</option><option>答复策略：如何压缩篇幅</option></select><p>选择后不会立即修改该主题页；它会进入普通的 Wiki 变更批次，由你逐项确认正文差异。</p></div>
+          <div class="decision-foot"><span class="help" id="decisionHelp">请选择一种去向。迁移时不会自动确认知识。</span><button class="button primary" type="button" id="applyDecision" disabled>确认去向</button></div>
+          <div class="processed" id="processedBox" hidden><span class="check">✓</span><p id="processedText"></p><button class="button" type="button" id="undoDecision">撤销刚才处理</button></div>
+        </section>`;
+      bindDecisionEvents(item);
+      document.querySelector('.review').scrollTop=0;
+    }
+
+    function bindDecisionEvents(item){
+      document.querySelectorAll('[data-destination]').forEach(option=>option.addEventListener('click',()=>{pendingDecision=option.dataset.destination;option.querySelector('input').checked=true;document.querySelectorAll('[data-destination]').forEach(other=>other.classList.toggle('selected',other===option));document.getElementById('mergeTarget').hidden=pendingDecision!=='merge';document.getElementById('applyDecision').disabled=pendingDecision==='merge'&&!document.getElementById('targetTheme').value;document.getElementById('decisionHelp').textContent=pendingDecision==='merge'?'请选择目标主题；后续会进入 Wiki 变更确认。':pendingDecision==='independent'?'确认后成为可用知识页，并记录来自旧库的迁移来源。':pendingDecision==='history'?'保留原文和出处，但不再参与日常知识浏览。':'留在当前旧标签分组中，稍后继续。';}));
+      const select=document.getElementById('targetTheme');if(select)select.addEventListener('change',()=>{document.getElementById('applyDecision').disabled=!select.value;});
+      document.getElementById('applyDecision').addEventListener('click',()=>applyDecision(item));
+    }
+
+    function applyDecision(item){
+      if(!pendingDecision)return;
+      const labels={independent:'确认为独立知识页',merge:'将进入合并批次',history:'仅保留为历史资料',defer:'已暂缓'};const oldProgress=processed;
+      if(items[selectedItem].status!=='done'){processed+=1;document.getElementById('processedCount').textContent=processed;document.getElementById('progressBar').style.width=`${(processed/245)*100}%`;}items[selectedItem].status=pendingDecision==='defer'?'deferred':'done';
+      const row=document.querySelector(`.item[data-item="${selectedItem}"] .item-status`);row.textContent=pendingDecision==='defer'?'暂缓':pendingDecision==='merge'?'待批次':pendingDecision==='history'?'历史资料':'已确认';row.classList.toggle('done',pendingDecision!=='defer');
+      document.getElementById('applyDecision').disabled=true;document.getElementById('destinationGrid').style.pointerEvents='none';document.getElementById('destinationGrid').style.opacity='.55';document.getElementById('processedBox').hidden=false;document.getElementById('processedText').textContent=`${labels[pendingDecision]}。${pendingDecision==='merge'?'下一步进入 Wiki 变更确认，不会直接改写主题页。':pendingDecision==='independent'?'原文、旧标签和来源库已经随新知识页保留。':'这次决定已经留下记录，不会删除原条目。'}`;
+      document.getElementById('undoDecision').addEventListener('click',()=>{if(items[selectedItem].status!=='done'){processed=oldProgress;document.getElementById('processedCount').textContent=processed;}items[selectedItem].status='pending';row.textContent='未处理';row.classList.remove('done');renderItem(selectedItem);document.getElementById('toastText').textContent='已撤销刚才的迁移去向决定';document.getElementById('toast').hidden=false;setTimeout(()=>document.getElementById('toast').hidden=true,3000);});
+    }
+
+    document.querySelectorAll('.item').forEach(item=>item.addEventListener('click',()=>renderItem(item.dataset.item)));
+    document.getElementById('itemSearch').addEventListener('input',event=>{const q=event.target.value.trim().toLowerCase();let shown=0;document.querySelectorAll('.item').forEach(item=>{const match=item.textContent.toLowerCase().includes(q);item.hidden=!match;if(match)shown+=1});document.getElementById('emptyItems').hidden=shown!==0;});
+    document.getElementById('toastClose').addEventListener('click',()=>document.getElementById('toast').hidden=true);
+    renderItem('1');document.getElementById('progressBar').style.width=`${(processed/245)*100}%`;
+  </script>
+</body>
+</html>

@@ -1,0 +1,493 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dsh.local/schemas/ip-wiki-records/v1.schema.json",
+  "title": "IP Wiki durable records, schema version 1",
+  "description": "Machine-readable contract for source manifests, source summaries, knowledge pages, the tag catalog, and change batches. Runtime state and derived indexes are intentionally excluded.",
+  "oneOf": [
+    { "$ref": "#/$defs/sourceManifest" },
+    { "$ref": "#/$defs/sourceSummary" },
+    { "$ref": "#/$defs/knowledgePage" },
+    { "$ref": "#/$defs/tagCatalog" },
+    { "$ref": "#/$defs/changeBatch" }
+  ],
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+    },
+    "jurisdiction": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9_-]*$"
+    },
+    "procedure": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "confidentiality": {
+      "type": "string",
+      "enum": ["public", "internal", "confidential"]
+    },
+    "pageStatus": {
+      "type": "string",
+      "enum": ["draft", "available", "needs_review", "superseded", "archived"]
+    },
+    "tagId": {
+      "type": "string",
+      "pattern": "^tg_[0-9A-Za-z]+$"
+    },
+    "knowledgePageId": {
+      "type": "string",
+      "pattern": "^kp_[0-9A-Za-z]+$"
+    },
+    "sourceId": {
+      "type": "string",
+      "pattern": "^src_[0-9A-Za-z]+$"
+    },
+    "sourceSummaryId": {
+      "type": "string",
+      "pattern": "^ss_[0-9A-Za-z]+$"
+    },
+    "evidenceId": {
+      "type": "string",
+      "pattern": "^ev_[0-9A-Za-z]+$"
+    },
+    "relationId": {
+      "type": "string",
+      "pattern": "^rel_[0-9A-Za-z]+$"
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jurisdictions", "procedures"],
+      "properties": {
+        "jurisdictions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/jurisdiction" },
+          "uniqueItems": true
+        },
+        "procedures": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/procedure" },
+          "uniqueItems": true
+        },
+        "effective_from": {
+          "anyOf": [
+            { "type": "string", "format": "date" },
+            { "type": "null" }
+          ]
+        },
+        "effective_to": {
+          "anyOf": [
+            { "type": "string", "format": "date" },
+            { "type": "null" }
+          ]
+        },
+        "uncertainty": { "$ref": "#/$defs/nonEmptyString" }
+      }
+    },
+    "sourceOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["file", "url", "clip", "review_export"] },
+        "supplied_name": { "$ref": "#/$defs/nonEmptyString" },
+        "url": { "type": "string", "format": "uri" },
+        "original_ref": { "$ref": "#/$defs/nonEmptyString" },
+        "accessed_at": { "type": "string", "format": "date-time" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "file" } }, "required": ["kind"] },
+          "then": {
+            "required": ["supplied_name"],
+            "properties": { "supplied_name": { "$ref": "#/$defs/nonEmptyString" } }
+          }
+        },
+        {
+          "if": { "properties": { "kind": { "enum": ["url", "clip"] } }, "required": ["kind"] },
+          "then": {
+            "required": ["url"],
+            "properties": { "url": { "type": "string", "format": "uri" } }
+          }
+        }
+      ]
+    },
+    "rawAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "path", "media_type", "bytes", "sha256"],
+      "properties": {
+        "asset_id": { "type": "string", "pattern": "^as_[0-9A-Za-z]+$" },
+        "path": { "$ref": "#/$defs/relativePath" },
+        "media_type": { "$ref": "#/$defs/nonEmptyString" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "extractedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "extractor", "extractor_version"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relativePath" },
+        "extractor": { "$ref": "#/$defs/nonEmptyString" },
+        "extractor_version": { "$ref": "#/$defs/nonEmptyString" }
+      }
+    },
+    "sourceManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "source_type",
+        "title",
+        "captured_at",
+        "confidentiality",
+        "origin",
+        "files"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "id": { "$ref": "#/$defs/sourceId" },
+        "source_type": {
+          "type": "string",
+          "enum": ["article", "judgment", "decision", "statute", "guideline", "review", "note", "webpage", "other"]
+        },
+        "title": { "$ref": "#/$defs/nonEmptyString" },
+        "captured_at": { "type": "string", "format": "date-time" },
+        "published_at": {
+          "anyOf": [
+            { "type": "string", "format": "date" },
+            { "type": "string", "format": "date-time" },
+            { "type": "null" }
+          ]
+        },
+        "issuer": { "type": "string" },
+        "jurisdiction": { "$ref": "#/$defs/jurisdiction" },
+        "confidentiality": { "$ref": "#/$defs/confidentiality" },
+        "origin": { "$ref": "#/$defs/sourceOrigin" },
+        "capture_note": { "type": "string" },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/rawAsset" }
+        },
+        "extracted_text": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/extractedText" }
+        },
+        "version_of": { "$ref": "#/$defs/sourceId" }
+      }
+    },
+    "evidenceLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "section": { "$ref": "#/$defs/nonEmptyString" },
+        "paragraph": { "type": "integer", "minimum": 1 },
+        "start_char": { "type": "integer", "minimum": 0 },
+        "end_char": { "type": "integer", "minimum": 1 },
+        "web_anchor": { "$ref": "#/$defs/nonEmptyString" }
+      },
+      "anyOf": [
+        {
+          "required": ["page"],
+          "properties": { "page": { "type": "integer", "minimum": 1 } }
+        },
+        {
+          "required": ["section"],
+          "properties": { "section": { "$ref": "#/$defs/nonEmptyString" } }
+        },
+        {
+          "required": ["paragraph"],
+          "properties": { "paragraph": { "type": "integer", "minimum": 1 } }
+        },
+        {
+          "required": ["start_char", "end_char"],
+          "properties": {
+            "start_char": { "type": "integer", "minimum": 0 },
+            "end_char": { "type": "integer", "minimum": 1 }
+          }
+        },
+        {
+          "required": ["web_anchor"],
+          "properties": { "web_anchor": { "$ref": "#/$defs/nonEmptyString" } }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_id", "role", "quote", "quote_sha256", "locator"],
+      "properties": {
+        "id": { "$ref": "#/$defs/evidenceId" },
+        "source_id": { "$ref": "#/$defs/sourceId" },
+        "role": { "type": "string", "enum": ["supports", "contradicts", "limits", "context"] },
+        "quote": { "$ref": "#/$defs/nonEmptyString" },
+        "quote_sha256": { "$ref": "#/$defs/sha256" },
+        "locator": { "$ref": "#/$defs/evidenceLocator" },
+        "source_description": { "type": "string" }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "target_id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/relationId" },
+        "type": { "type": "string", "enum": ["contradicts", "limits", "supersedes", "related"] },
+        "target_id": { "$ref": "#/$defs/knowledgePageId" },
+        "rationale": { "$ref": "#/$defs/nonEmptyString" },
+        "evidence_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidenceId" },
+          "uniqueItems": true
+        },
+        "state": { "type": "string", "enum": ["open", "resolved"] },
+        "resolution_note": { "$ref": "#/$defs/nonEmptyString" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "contradicts" } }, "required": ["type"] },
+          "then": {
+            "required": ["state"],
+            "properties": { "state": { "type": "string", "enum": ["open", "resolved"] } }
+          }
+        },
+        {
+          "if": { "properties": { "state": { "const": "resolved" } }, "required": ["state"] },
+          "then": {
+            "required": ["resolution_note"],
+            "properties": { "resolution_note": { "$ref": "#/$defs/nonEmptyString" } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "enum": ["contradicts", "limits", "supersedes"] } },
+            "required": ["type"]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": ["rationale"],
+                "properties": { "rationale": { "$ref": "#/$defs/nonEmptyString" } }
+              },
+              {
+                "required": ["evidence_refs"],
+                "properties": {
+                  "evidence_refs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/evidenceId" },
+                    "uniqueItems": true
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "migrationRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "source_batch", "original_records", "imported_at"],
+      "properties": {
+        "system": { "$ref": "#/$defs/nonEmptyString" },
+        "source_batch": { "$ref": "#/$defs/nonEmptyString" },
+        "imported_at": { "type": "string", "format": "date-time" },
+        "original_records": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["database", "kind", "tags"],
+            "properties": {
+              "database": { "$ref": "#/$defs/nonEmptyString" },
+              "original_id": { "$ref": "#/$defs/nonEmptyString" },
+              "kind": { "$ref": "#/$defs/nonEmptyString" },
+              "tags": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" }, "uniqueItems": true }
+            }
+          }
+        }
+      }
+    },
+    "knowledgePage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "record_type",
+        "title",
+        "status",
+        "confidentiality",
+        "scope",
+        "evidence",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "id": { "$ref": "#/$defs/knowledgePageId" },
+        "record_type": { "const": "knowledge_page" },
+        "title": { "$ref": "#/$defs/nonEmptyString" },
+        "aliases": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" }, "uniqueItems": true },
+        "status": { "$ref": "#/$defs/pageStatus" },
+        "confidentiality": { "$ref": "#/$defs/confidentiality" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "tags": { "type": "array", "items": { "$ref": "#/$defs/tagId" }, "uniqueItems": true },
+        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidence" }, "uniqueItems": true },
+        "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" }, "uniqueItems": true },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "migration": { "$ref": "#/$defs/migrationRecord" }
+      }
+    },
+    "sourceSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "id",
+        "record_type",
+        "title",
+        "status",
+        "confidentiality",
+        "source_id",
+        "evidence",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "id": { "$ref": "#/$defs/sourceSummaryId" },
+        "record_type": { "const": "source_summary" },
+        "title": { "$ref": "#/$defs/nonEmptyString" },
+        "aliases": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" }, "uniqueItems": true },
+        "status": { "$ref": "#/$defs/pageStatus" },
+        "confidentiality": { "$ref": "#/$defs/confidentiality" },
+        "source_id": { "$ref": "#/$defs/sourceId" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "tags": { "type": "array", "items": { "$ref": "#/$defs/tagId" }, "uniqueItems": true },
+        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidence" }, "uniqueItems": true },
+        "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" }, "uniqueItems": true },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "migration": { "$ref": "#/$defs/migrationRecord" }
+      }
+    },
+    "tagCatalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "tags"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "tags": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "label", "status", "created_at"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/tagId" },
+                  "label": { "$ref": "#/$defs/nonEmptyString" },
+                  "aliases": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" }, "uniqueItems": true },
+                  "status": { "const": "active" },
+                  "created_at": { "type": "string", "format": "date-time" }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "label", "status", "merged_into", "merged_at"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/tagId" },
+                  "label": { "$ref": "#/$defs/nonEmptyString" },
+                  "aliases": { "type": "array", "items": { "$ref": "#/$defs/nonEmptyString" }, "uniqueItems": true },
+                  "status": { "const": "merged" },
+                  "merged_into": { "$ref": "#/$defs/tagId" },
+                  "merged_at": { "type": "string", "format": "date-time" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "changeBatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "status", "kind", "confidentiality", "created_at", "changes"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "id": { "type": "string", "pattern": "^bt_[0-9A-Za-z]+$" },
+        "status": { "type": "string", "enum": ["pending", "committed", "rejected", "reverted"] },
+        "kind": { "type": "string", "enum": ["ingest", "lint", "migration", "manual", "rollback"] },
+        "source_ids": { "type": "array", "items": { "$ref": "#/$defs/sourceId" }, "uniqueItems": true },
+        "schema_snapshot": { "$ref": "#/$defs/nonEmptyString" },
+        "confidentiality": { "$ref": "#/$defs/confidentiality" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "confirmed_at": { "type": "string", "format": "date-time" },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "action", "target_id", "risk", "before_sha256", "after_sha256", "reason"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^chg_[0-9A-Za-z]+$" },
+              "action": { "type": "string", "enum": ["create", "update", "merge", "retitle", "archive", "relation_change", "tag_change", "tag_catalog_change"] },
+              "target_id": { "type": "string", "pattern": "^(?:(?:kp|ss)_[0-9A-Za-z]+|tags)$" },
+              "risk": { "type": "string", "enum": ["key", "low"] },
+              "before_sha256": { "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+              "after_sha256": { "$ref": "#/$defs/sha256" },
+              "reason": { "$ref": "#/$defs/nonEmptyString" }
+            }
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["change_id", "decision", "decided_at"],
+            "properties": {
+              "change_id": { "type": "string", "pattern": "^chg_[0-9A-Za-z]+$" },
+              "decision": { "type": "string", "enum": ["accepted", "modified", "rejected"] },
+              "decided_at": { "type": "string", "format": "date-time" },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "committed" } }, "required": ["status"] },
+          "then": {
+            "required": ["confirmed_at"],
+            "properties": { "confirmed_at": { "type": "string", "format": "date-time" } }
+          }
+        }
+      ]
+    }
+  }
+}

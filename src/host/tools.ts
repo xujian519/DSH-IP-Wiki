@@ -230,7 +230,7 @@ function flatten(text: string): string {
  * call reported it, because the acceptance evals called `execute` and `render`
  * directly and never went through the registry.
  */
-const TEXT_OUTPUT: ToolDefinitionLike['output'] = {
+export const TEXT_OUTPUT: ToolDefinitionLike['output'] = {
   schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
   render: (_args, value) => [{ type: 'text', text: (value as { text: string }).text }],
 }

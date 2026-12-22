@@ -19,8 +19,8 @@ export interface Mounted {
   text(): string
   /** Click one element and let the update settle. */
   click(element: Element): Promise<void>
-  /** Type into an input the way a browser does, so a controlled value updates. */
-  type(element: HTMLInputElement, text: string): Promise<void>
+  /** Type into an input or textarea the way a browser does, so a controlled value updates. */
+  type(element: HTMLInputElement | HTMLTextAreaElement, text: string): Promise<void>
   /** Press a key on an element, with any modifiers the spec needs. */
   press(element: Element, key: string, init?: KeyboardEventInit): Promise<void>
   /** Settle pending promises and effects. */
@@ -71,7 +71,10 @@ export async function mount(node: ReactNode): Promise<Mounted> {
         // receiver, which leaves React's instance-level value tracker stale; plain
         // `element.value = text` would update the tracker and the event would then
         // read as no change.
-        Reflect.set(HTMLInputElement.prototype, 'value', text, element)
+        const prototype = element instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype
+        Reflect.set(prototype, 'value', text, element)
         element.dispatchEvent(new Event('input', { bubbles: true }))
       })
       await flush()
