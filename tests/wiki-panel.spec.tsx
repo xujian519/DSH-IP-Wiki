@@ -768,6 +768,7 @@ interface StubOptions {
   readonly failInboxAdd?: string
   readonly pendingInboxAdd?: boolean
   readonly failInboxStage?: string
+  readonly failInboxStageOn?: string
   readonly pendingInboxStage?: boolean
   readonly failInboxRemove?: string
   readonly pendingInboxRemove?: boolean
@@ -1207,7 +1208,9 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
     async setWikiInboxStage(id, stage) {
       calls.push(`inbox-stage:${id}:${stage}`)
       if (options.pendingInboxStage === true) return new Promise<InboxItem>(() => {})
-      if (options.failInboxStage !== undefined) throw new Error(options.failInboxStage)
+      if (options.failInboxStage !== undefined && (options.failInboxStageOn === undefined || options.failInboxStageOn === id)) {
+        throw new Error(options.failInboxStage)
+      }
       const index = inboxItems.findIndex(item => item.id === id)
       const base = index === -1 ? inboxItem({ id }) : (inboxItems[index] as InboxItem)
       const updated = { ...base, stage }
@@ -3119,6 +3122,71 @@ describe('the material inbox view', () => {
     await failing.view.flush()
     expect(failing.view.text()).toContain('移除失败')
     expect(failing.api.calls).toContain(`inbox-remove:${first.id}`)
+  })
+
+  it('selects several received materials and starts them one by one', async () => {
+    const first = inboxItem({ id: 'inb_11110000000000000000000000000000', title: '材料一' })
+    const second = inboxItem({ id: 'inb_22220000000000000000000000000000', title: '材料二' })
+    const third = inboxItem({
+      id: 'inb_33330000000000000000000000000000',
+      title: '材料三',
+      stage: 'discussing',
+      source_id: 'src_inb33330000000000000000000000000000',
+    })
+    const { view, api } = await mountWiki({ inboxItems: [first, second, third] })
+    await view.click(inboxButton(view))
+    await view.flush()
+    const boxes = (): HTMLInputElement[] => view.all('input[type="checkbox"]') as HTMLInputElement[]
+    expect(boxes()).toHaveLength(3)
+    expect(boxes()[2]?.disabled).toBe(true)
+    expect(view.text()).not.toContain('开始整理所选')
+
+    await view.click(defined(boxes()[0]))
+    await view.click(defined(boxes()[1]))
+    expect(view.text()).toContain('开始整理所选（2）')
+    await view.click(defined(boxes()[1]))
+    expect(view.text()).toContain('开始整理所选（1）')
+    await view.click(defined(boxes()[1]))
+    await view.click(buttonWithText(view, '开始整理所选（2）'))
+    await view.flush()
+    expect(api.calls.filter(call => call.startsWith('inbox-stage:'))).toEqual([
+      `inbox-stage:${first.id}:discussing`,
+      `inbox-stage:${second.id}:discussing`,
+    ])
+    expect(view.text()).toContain('已将所选材料标为整理中')
+    expect(view.text()).not.toContain('开始整理所选')
+    expect(boxes().every(box => !box.checked && box.disabled)).toBe(true)
+    await view.unmount()
+
+    const fourth = inboxItem({
+      id: 'inb_44440000000000000000000000000000',
+      title: '材料四',
+      source_id: 'src_inb44440000000000000000000000000000',
+    })
+    const partial = await mountWiki({
+      inboxItems: [first, second, fourth],
+      failInboxStage: '第二份整理失败',
+      failInboxStageOn: second.id,
+    })
+    await partial.view.click(inboxButton(partial.view))
+    await partial.view.flush()
+    const partialBoxes = (): HTMLInputElement[] => partial.view.all('input[type="checkbox"]') as HTMLInputElement[]
+    await partial.view.click(defined(partialBoxes()[0]))
+    await partial.view.click(defined(partialBoxes()[1]))
+    await partial.view.click(defined(partialBoxes()[2]))
+    await partial.view.click(buttonWithText(partial.view, '开始整理所选（3）'))
+    await partial.view.flush()
+    expect(partial.view.text()).toContain('第二份整理失败')
+    expect(partial.api.calls.filter(call => call.startsWith('inbox-stage:'))).toEqual([
+      `inbox-stage:${first.id}:discussing`,
+      `inbox-stage:${second.id}:discussing`,
+    ])
+    expect(partial.view.text()).toContain('开始整理所选（2）')
+    expect(partialBoxes()[0]?.disabled).toBe(true)
+    expect(partialBoxes()[0]?.checked).toBe(false)
+    expect(partialBoxes()[1]?.checked).toBe(true)
+    expect(partialBoxes()[2]?.checked).toBe(true)
+    await partial.view.unmount()
   })
 
 

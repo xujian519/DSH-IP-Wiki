@@ -1071,6 +1071,10 @@ button.iw-lint-group-title:hover { color: var(--dsw-alias-link); }
 .iw-wiki-inbox-field .iw-input { width: 100%; box-sizing: border-box; }
 .iw-wiki-inbox-text { min-height: 8em; resize: vertical; font-family: inherit; }
 .iw-wiki-inbox-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; margin: 8px 0 16px; padding-right: 4px; }
+.iw-wiki-inbox-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.iw-wiki-inbox-row { display: flex; align-items: flex-start; gap: 6px; }
+.iw-wiki-inbox-row .iw-wiki-inbox-item { flex: 1; min-width: 0; }
+.iw-wiki-inbox-select { flex: none; margin: 9px 0 0 2px; }
 .iw-wiki-inbox-item { flex-wrap: wrap; min-height: 0; padding-top: 6px; padding-bottom: 6px; }
 .iw-wiki-inbox-item .iw-row-title {
   flex: 1 1 100%;

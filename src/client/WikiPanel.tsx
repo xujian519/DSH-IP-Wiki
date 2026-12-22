@@ -855,6 +855,8 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmingRemove, setConfirmingRemove] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([])
+  const [batchError, setBatchError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const listSeqRef = useRef(0)
   const detailSeqRef = useRef(0)
@@ -867,6 +869,9 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
         const next = await api.fetchWikiInbox()
         whenCurrent(listSeqRef, seq, () => {
           setItems(next)
+          setSelectedIds(previous => previous.filter(id => (
+            next.some(item => item.id === id && item.stage === 'received')
+          )))
           setLoadingError(null)
         })
       } catch (cause) {
@@ -974,6 +979,30 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
     } catch (cause) {
       setDetailError(describe(cause))
     } finally {
+      setBusy(false)
+    }
+  }, [api, t])
+
+  const toggleSelected = useCallback((id: string, checked: boolean): void => {
+    setSelectedIds(previous => (
+      checked ? [...previous, id] : previous.filter(entry => entry !== id)
+    ))
+  }, [])
+
+  const startSelected = useCallback(async (ids: readonly string[]): Promise<void> => {
+    setBusy(true)
+    setNotice(null)
+    setBatchError(null)
+    try {
+      for (const id of ids) {
+        await api.setWikiInboxStage(id, 'discussing')
+      }
+      setNotice(t.wikiInboxNoticeBatchDiscussing)
+      setSelectedIds([])
+    } catch (cause) {
+      setBatchError(describe(cause))
+    } finally {
+      setReloadToken(previous => previous + 1)
       setBusy(false)
     }
   }, [api, t])
@@ -1107,14 +1136,31 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
       <section>
         <div className="iw-section-title iw-wiki-section-head">
           <span>{`${t.wikiInboxItems}（${String(items.length)}）`}</span>
-          <button
-            type="button"
-            className="iw-btn iw-btn-quiet"
-            onClick={() => { setReloadToken(previous => previous + 1) }}
-          >
-            {t.refresh}
-          </button>
+          <span className="iw-wiki-inbox-head-actions">
+            {selectedIds.length === 0 ? null : (
+              <button
+                type="button"
+                className="iw-btn iw-btn-primary"
+                disabled={busy}
+                onClick={() => { void startSelected(selectedIds) }}
+              >
+                {`${t.wikiInboxStartSelected}（${String(selectedIds.length)}）`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="iw-btn iw-btn-quiet"
+              onClick={() => { setReloadToken(previous => previous + 1) }}
+            >
+              {t.refresh}
+            </button>
+          </span>
         </div>
+        {batchError === null ? null : (
+          <div className="iw-error" role="alert">
+            <span className="iw-error-text">{batchError}</span>
+          </div>
+        )}
         {loadingError !== null ? (
           <div className="iw-error" role="alert">
             <span className="iw-error-text">{loadingError}</span>
@@ -1133,20 +1179,30 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
         ) : (
           <div className="iw-wiki-inbox-list">
             {items.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className={selectedId === item.id
-                  ? 'iw-row iw-wiki-inbox-item iw-row-selected'
-                  : 'iw-row iw-wiki-inbox-item'}
-                onClick={() => { setSelectedId(item.id) }}
-              >
-                <span className="iw-row-title">{item.title}</span>
-                <span className="iw-row-meta">
-                  {[t[SOURCE_TYPE_LABELS[item.source_type]], t[CONFIDENTIALITY_LABELS[item.confidentiality]], t[INBOX_STAGE_LABELS[item.stage]], inboxOriginText(item.origin, t), item.imported_at].join(' · ')}
-                </span>
-                {item.duplicate ? <span className="iw-chip iw-chip-warn">{t.wikiInboxDuplicate}</span> : null}
-              </button>
+              <div key={item.id} className="iw-wiki-inbox-row">
+                <input
+                  type="checkbox"
+                  className="iw-wiki-inbox-select"
+                  aria-label={`${t.wikiInboxSelect}：${item.title}`}
+                  title={item.stage === 'received' ? t.wikiInboxSelect : t.wikiInboxStageDiscussing}
+                  checked={selectedIds.includes(item.id)}
+                  disabled={busy || item.stage !== 'received'}
+                  onChange={(event) => { toggleSelected(item.id, event.target.checked) }}
+                />
+                <button
+                  type="button"
+                  className={selectedId === item.id
+                    ? 'iw-row iw-wiki-inbox-item iw-row-selected'
+                    : 'iw-row iw-wiki-inbox-item'}
+                  onClick={() => { setSelectedId(item.id) }}
+                >
+                  <span className="iw-row-title">{item.title}</span>
+                  <span className="iw-row-meta">
+                    {[t[SOURCE_TYPE_LABELS[item.source_type]], t[CONFIDENTIALITY_LABELS[item.confidentiality]], t[INBOX_STAGE_LABELS[item.stage]], inboxOriginText(item.origin, t), item.imported_at].join(' · ')}
+                  </span>
+                  {item.duplicate ? <span className="iw-chip iw-chip-warn">{t.wikiInboxDuplicate}</span> : null}
+                </button>
+              </div>
             ))}
           </div>
         )}
