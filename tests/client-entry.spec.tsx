@@ -113,7 +113,7 @@ describe('apply', () => {
       'fetchDraft', 'fetchDrafts', 'fetchLint', 'fetchReport', 'fetchReports', 'fetchSearch', 'fetchSearchStatus',
       'fetchStatus', 'fetchTree', 'fetchWikiDocument', 'fetchWikiInbox', 'fetchWikiInboxItem', 'fetchWikiMigration', 'fetchWikiMigrationArchive', 'fetchWikiMigrationEntry', 'fetchWikiPages', 'fetchWikiProposal', 'fetchWikiProposals',
       'fetchWikiSearch', 'fetchWikiSnapshot', 'fetchWikiTagCenter', 'fetchWikiTags', 'rebuildIndex',
-      'rejectWikiProposal', 'reopenWikiMigration', 'revertDraft', 'setWikiInboxStage',
+      'rejectWikiProposal', 'removeWikiInboxItem', 'reopenWikiMigration', 'revertDraft', 'setWikiInboxStage',
     ])
   })
 

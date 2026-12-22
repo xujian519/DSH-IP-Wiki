@@ -29,6 +29,7 @@ import {
   parseWikiInboxDetail,
   parseWikiInboxItem,
   parseWikiInboxItems,
+  parseWikiInboxRemoveResult,
   parseWikiPages,
   parseWikiProposal,
   parseWikiProposalList,
@@ -1241,6 +1242,8 @@ describe('parseWikiInbox payloads', () => {
       source: SOURCE,
       content: '判决正文',
     })
+    expect(parseWikiInboxRemoveResult({ id: INBOX.id, source_id: INBOX.source_id }))
+      .toEqual({ id: INBOX.id, source_id: INBOX.source_id })
   })
 
   it('names malformed inbox segments', () => {
@@ -1263,5 +1266,7 @@ describe('parseWikiInbox payloads', () => {
       .toThrow(/wiki inbox detail content is missing/u)
     expect(() => parseWikiInboxDetail({ item: INBOX, source: {}, content: 'x' }))
       .toThrow(/source manifest\[0\].*id is missing/u)
+    expect(() => parseWikiInboxRemoveResult('nope')).toThrow(/wiki inbox remove is not an object/u)
+    expect(() => parseWikiInboxRemoveResult({ id: INBOX.id })).toThrow(/wiki inbox remove source_id is missing/u)
   })
 })

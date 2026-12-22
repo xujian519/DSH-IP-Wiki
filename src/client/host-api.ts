@@ -33,6 +33,7 @@ import type {
   InboxStage,
   WikiInboxDetail,
   WikiInboxMaterialRequest,
+  WikiInboxRemoveResult,
 } from '../host/wiki-inbox'
 import type {
   LegacyMigrationArchivePage,
@@ -63,6 +64,7 @@ import {
   STATUS_URL,
   TREE_URL,
   WIKI_INBOX_MATERIAL_URL,
+  WIKI_INBOX_REMOVE_URL,
   WIKI_INBOX_STAGE_URL,
   WIKI_INBOX_URL,
   WIKI_MIGRATION_DECIDE_URL,
@@ -117,6 +119,7 @@ import {
   parseWikiInboxDetail,
   parseWikiInboxItem,
   parseWikiInboxItems,
+  parseWikiInboxRemoveResult,
   parseWikiPages,
   parseWikiProposal,
   parseWikiProposalList,
@@ -321,6 +324,12 @@ export interface HostApi {
    * @returns the updated item.
    */
   setWikiInboxStage(id: string, stage: InboxStage): Promise<InboxItem>
+  /**
+   * Remove one inbox runtime record while keeping its Raw source.
+   * @param id - the inbox item id.
+   * @returns the removed record and its retained Raw source id.
+   */
+  removeWikiInboxItem(id: string): Promise<WikiInboxRemoveResult>
 }
 
 /** The error message a failed response carries, when it carries one. */
@@ -493,6 +502,9 @@ export function createHostApi(fetcher: Fetcher): HostApi {
     },
     async setWikiInboxStage(id, stage) {
       return parseWikiInboxItem(await send(WIKI_INBOX_STAGE_URL, { id, stage }))
+    },
+    async removeWikiInboxItem(id) {
+      return parseWikiInboxRemoveResult(await send(WIKI_INBOX_REMOVE_URL, { id }))
     },
   }
 }

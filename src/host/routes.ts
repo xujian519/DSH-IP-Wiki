@@ -24,6 +24,7 @@ import {
   WIKI_INBOX_ITEM_PATH,
   WIKI_INBOX_MATERIAL_PATH,
   WIKI_INBOX_PATH,
+  WIKI_INBOX_REMOVE_PATH,
   WIKI_INBOX_STAGE_PATH,
   WIKI_MIGRATION_ARCHIVE_PATH,
   WIKI_MIGRATION_DECIDE_PATH,
@@ -85,6 +86,8 @@ import {
   type InboxItem,
   type WikiInboxDetail,
   type WikiInboxMaterialRequest,
+  type WikiInboxRemoveRequest,
+  type WikiInboxRemoveResult,
   type WikiInboxStageRequest,
 } from './wiki-inbox'
 import { WikiStoreValidationError } from './wiki-store'
@@ -177,6 +180,8 @@ export interface WikiRouteDeps {
   importInbox(request: WikiInboxMaterialRequest): Promise<InboxItem>
   /** Move one inbox item between processing stages. */
   setInboxStage(request: WikiInboxStageRequest): Promise<InboxItem>
+  /** Remove one inbox runtime record while keeping its Raw source, or `undefined` when absent. */
+  removeInbox(request: WikiInboxRemoveRequest): Promise<WikiInboxRemoveResult | undefined>
 }
 
 /** What the routes need from the plugin. */
@@ -637,6 +642,27 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
         }
         const stage = queryEnum(stringField(body['stage'], 'stage'), INBOX_STAGES, 'stage')
         sendJson(res, 200, await deps.wiki.setInboxStage({ id, stage }))
+        return
+      } catch (cause) {
+        sendWikiError(res, cause)
+        return
+      }
+    }
+    if (route === WIKI_INBOX_REMOVE_PATH) {
+      if (!requireMethod(req, res, 'POST')) return
+      try {
+        const body = await readBody(req)
+        const id = idOf(body)
+        if (id === undefined) {
+          sendJson(res, 400, { error: 'id is required' })
+          return
+        }
+        const removed = await deps.wiki.removeInbox({ id })
+        if (removed === undefined) {
+          sendJson(res, 404, { error: `no inbox item ${id}` })
+          return
+        }
+        sendJson(res, 200, removed)
         return
       } catch (cause) {
         sendWikiError(res, cause)

@@ -272,7 +272,7 @@ tags:
 
 以下内容不属于知识真源：
 
-- Inbox 处理阶段、当前讨论、待确认列表及其错误重试；当前材料收件箱运行态在 `.dsh-ip-wiki/inbox/<inb_id>.json`（`source_id`、`stage: received|discussing`、`duplicate`、`imported_at` 与当次 `origin`），展示字段从对应 `Raw/sources/<source_id>/source.yaml` 读取，决策见[材料收件箱入口](../notes/implemented/2026-12-22-wiki-inbox-material-entry.md)。
+- Inbox 处理阶段、当前讨论、待确认列表及其错误重试；当前材料收件箱运行态在 `.dsh-ip-wiki/inbox/<inb_id>.json`（`source_id`、`stage: received|discussing`、`duplicate`、`imported_at` 与当次 `origin`），展示字段从对应 `Raw/sources/<source_id>/source.yaml` 读取，移除条目只删除该运行态记录并保留 Raw 来源，决策见[材料收件箱入口](../notes/implemented/2026-12-22-wiki-inbox-material-entry.md)。
 - 搜索结果、BM25/向量缓存、关系反向索引、标签页面计数和全文索引。
 - 固定标签偏好（保存在浏览器 `localStorage` 的 `dsh-ip-wiki.pinned-tags.v1`，不进入知识真源）、最近打开、筛选范围与阅读滚动位置（保存在 `dsh-ip-wiki.recent-docs.v1`）等界面偏好，详见[以浏览器本地偏好提供首页、最近打开与阅读位置](../notes/implemented/2026-12-22-wiki-home-recent-reading.md)。
 - 召回、打开、引用和模型实际使用版本的使用记录。

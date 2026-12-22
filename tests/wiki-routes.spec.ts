@@ -29,6 +29,7 @@ import {
   importWikiInboxMaterial,
   listWikiInboxItems,
   readWikiInboxItem,
+  removeWikiInboxItem,
   setWikiInboxStage,
 } from '../src/host/wiki-inbox'
 import {
@@ -59,6 +60,7 @@ import {
   WIKI_INBOX_ITEM_PATH,
   WIKI_INBOX_MATERIAL_PATH,
   WIKI_INBOX_PATH,
+  WIKI_INBOX_REMOVE_PATH,
   WIKI_INBOX_STAGE_PATH,
   WIKI_MIGRATION_ARCHIVE_PATH,
   WIKI_MIGRATION_DECIDE_PATH,
@@ -215,6 +217,7 @@ function wikiDeps(root: string, overrides: Partial<WikiRouteDeps> = {}): WikiRou
     inboxItem: id => readWikiInboxItem(root, id),
     importInbox: request => importWikiInboxMaterial(root, request),
     setInboxStage: request => setWikiInboxStage(root, request),
+    removeInbox: request => removeWikiInboxItem(root, request),
     ...overrides,
   }
 }
@@ -1333,6 +1336,16 @@ describe('the v1 wiki inbox routes', () => {
       status: 404,
       body: { error: 'no inbox item ' },
     })
+
+    const removed = await request(base, urlFor(WIKI_INBOX_REMOVE_PATH), {
+      method: 'POST',
+      body: { id: item.id },
+    })
+    expect(removed).toEqual({ status: 200, body: { id: item.id, source_id: item.source_id } })
+    expect((await request(base, detailPath))).toEqual({ status: 404, body: { error: `no inbox item ${item.id}` } })
+    expect((await request(base, urlFor(WIKI_INBOX_PATH))).body).toMatchObject({ items: [{}, {}] })
+    expect(await readFile(join(root, 'Raw', 'sources', item.source_id, 'assets', 'original.txt'), 'utf8'))
+      .toBe('判决正文第一段。')
   })
 
   it('explains malformed inbox requests and rejects unsupported methods', async () => {
@@ -1340,6 +1353,7 @@ describe('the v1 wiki inbox routes', () => {
     const base = await startServer(routeDeps(root))
     const materialPath = urlFor(WIKI_INBOX_MATERIAL_PATH)
     const stagePath = urlFor(WIKI_INBOX_STAGE_PATH)
+    const removePath = urlFor(WIKI_INBOX_REMOVE_PATH)
 
     expect(await request(base, urlFor(WIKI_INBOX_PATH), { method: 'POST' })).toEqual({
       status: 405,
@@ -1351,6 +1365,7 @@ describe('the v1 wiki inbox routes', () => {
     })
     expect((await request(base, materialPath)).status).toBe(405)
     expect((await request(base, stagePath)).status).toBe(405)
+    expect((await request(base, removePath)).status).toBe(405)
 
     const baseBody = {
       title: '标题',
@@ -1403,12 +1418,24 @@ describe('the v1 wiki inbox routes', () => {
       body: { id: 'inb_0123456789abcdef0123456789abcdef', stage: 'discussing' },
     })).toEqual({ status: 400, body: { error: '收件箱条目不存在：inb_0123456789abcdef0123456789abcdef' } })
 
+    expect(await request(base, removePath, { method: 'POST', body: {} }))
+      .toEqual({ status: 400, body: { error: 'id is required' } })
+    expect(await request(base, removePath, {
+      method: 'POST',
+      body: { id: 'inb_0123456789abcdef0123456789abcdef' },
+    })).toEqual({ status: 404, body: { error: 'no inbox item inb_0123456789abcdef0123456789abcdef' } })
+
     const brokenBase = await startServer(routeDeps(root, {
       inbox: async () => {
         throw new Error('收件箱读取失败')
       },
+      removeInbox: async () => {
+        throw new Error('收件箱移除失败')
+      },
     }))
     expect(await request(brokenBase, urlFor(WIKI_INBOX_PATH)))
       .toEqual({ status: 400, body: { error: '收件箱读取失败' } })
+    expect(await request(brokenBase, removePath, { method: 'POST', body: { id: 'inb_x' } }))
+      .toEqual({ status: 400, body: { error: '收件箱移除失败' } })
   })
 })

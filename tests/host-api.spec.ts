@@ -8,6 +8,7 @@ import {
   INDEX_REBUILD_URL,
   ROUTE_PREFIX,
   WIKI_INBOX_MATERIAL_URL,
+  WIKI_INBOX_REMOVE_URL,
   WIKI_INBOX_STAGE_URL,
   WIKI_INBOX_URL,
   WIKI_MIGRATION_DECIDE_URL,
@@ -704,17 +705,21 @@ describe('createHostApi', () => {
       [wikiInboxItemUrl(inbox.id)]: { ok: true, status: 200, body: detail },
       [WIKI_INBOX_MATERIAL_URL]: { ok: true, status: 200, body: inbox },
       [WIKI_INBOX_STAGE_URL]: { ok: true, status: 200, body: { ...inbox, stage: 'discussing' } },
+      [WIKI_INBOX_REMOVE_URL]: { ok: true, status: 200, body: { id: inbox.id, source_id: inbox.source_id } },
     })
     const api = createHostApi(stub.fetcher)
     await expect(api.fetchWikiInbox()).resolves.toEqual([inbox])
     await expect(api.fetchWikiInboxItem(inbox.id)).resolves.toEqual(detail)
     await expect(api.addWikiInboxMaterial(request)).resolves.toEqual(inbox)
     await expect(api.setWikiInboxStage(inbox.id, 'discussing')).resolves.toEqual({ ...inbox, stage: 'discussing' })
+    await expect(api.removeWikiInboxItem(inbox.id))
+      .resolves.toEqual({ id: inbox.id, source_id: inbox.source_id })
     expect(stub.calls.map(call => call.url)).toEqual([
       WIKI_INBOX_URL,
       wikiInboxItemUrl(inbox.id),
       WIKI_INBOX_MATERIAL_URL,
       WIKI_INBOX_STAGE_URL,
+      WIKI_INBOX_REMOVE_URL,
     ])
     expect(stub.requests[2]).toEqual({
       url: WIKI_INBOX_MATERIAL_URL,
@@ -725,6 +730,11 @@ describe('createHostApi', () => {
       url: WIKI_INBOX_STAGE_URL,
       method: 'POST',
       body: JSON.stringify({ id: inbox.id, stage: 'discussing' }),
+    })
+    expect(stub.requests[4]).toEqual({
+      url: WIKI_INBOX_REMOVE_URL,
+      method: 'POST',
+      body: JSON.stringify({ id: inbox.id }),
     })
   })
 

@@ -12,7 +12,7 @@
  * @module dsh-ip-wiki/host/wiki-inbox
  */
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { stringify as stringifyYaml } from 'yaml'
 import {
@@ -89,6 +89,17 @@ export interface WikiInboxMaterialRequest {
 export interface WikiInboxStageRequest {
   readonly id: string
   readonly stage: InboxStage
+}
+
+/** Request to remove one inbox runtime record while keeping its Raw source. */
+export interface WikiInboxRemoveRequest {
+  readonly id: string
+}
+
+/** Identifiers of the removed inbox runtime record and its retained Raw source. */
+export interface WikiInboxRemoveResult {
+  readonly id: string
+  readonly source_id: string
 }
 
 /** The durable runtime record written under `.dsh-ip-wiki/inbox/`. */
@@ -536,4 +547,31 @@ async function setWikiInboxStageUnlocked(root: string, request: WikiInboxStageRe
  */
 export async function setWikiInboxStage(root: string, request: WikiInboxStageRequest): Promise<InboxItem> {
   return exclusiveInbox(() => setWikiInboxStageUnlocked(root, request))
+}
+
+async function removeWikiInboxItemUnlocked(
+  root: string,
+  request: WikiInboxRemoveRequest,
+): Promise<WikiInboxRemoveResult | undefined> {
+  if (!INBOX_ID_PATTERN.test(request.id)) return undefined
+  const path = inside(root, ...INBOX_DIR.split('/'), `${request.id}.json`)
+  const bytes = await readOptional(path)
+  if (bytes === undefined) return undefined
+  const stored = parseStoredInboxItem(bytes.toString('utf8'), request.id)
+  await rm(path, { force: true })
+  return { id: stored.id, source_id: stored.source_id }
+}
+
+/**
+ * Remove one inbox runtime record. Its immutable Raw source stays in place, so
+ * other records sharing the source and a later re-import are unaffected.
+ * @param root - library root.
+ * @param request - the inbox item id to remove.
+ * @returns the removed record and its Raw source id, or `undefined` when the id is invalid or absent.
+ */
+export async function removeWikiInboxItem(
+  root: string,
+  request: WikiInboxRemoveRequest,
+): Promise<WikiInboxRemoveResult | undefined> {
+  return exclusiveInbox(() => removeWikiInboxItemUnlocked(root, request))
 }

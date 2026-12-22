@@ -12,6 +12,7 @@ import {
   importWikiInboxMaterial,
   listWikiInboxItems,
   readWikiInboxItem,
+  removeWikiInboxItem,
   setWikiInboxStage,
   type InboxStage,
   type WikiInboxMaterialRequest,
@@ -540,5 +541,39 @@ describe('the material inbox', () => {
       await readFile(join(root, '.dsh-ip-wiki', 'inbox', `${item.id}.json`), 'utf8'),
     ) as { readonly stage: string }
     expect(stored.stage).toBe('received')
+  })
+
+  it('removes one runtime record while keeping its Raw source and sibling records', async () => {
+    const first = await importWikiInboxMaterial(root, BASE)
+    const second = await importWikiInboxMaterial(root, { ...BASE, title: '重复记录' })
+    expect(second).toMatchObject({ source_id: first.source_id, duplicate: true })
+
+    await expect(removeWikiInboxItem(root, { id: first.id }))
+      .resolves.toEqual({ id: first.id, source_id: first.source_id })
+    expect(await readWikiInboxItem(root, first.id)).toBeUndefined()
+    expect((await listWikiInboxItems(root)).map(item => item.id)).toEqual([second.id])
+    expect(await readFile(join(root, 'Raw', 'sources', first.source_id, 'assets', 'original.txt'), 'utf8'))
+      .toBe(BASE.text)
+    expect(await readSourceYaml(root, first.source_id)).toMatchObject({ id: first.source_id })
+
+    const again = await importWikiInboxMaterial(root, BASE)
+    expect(again).toMatchObject({ source_id: first.source_id, duplicate: true })
+    expect(await removeWikiInboxItem(root, { id: 'not-an-id' })).toBeUndefined()
+    expect(await removeWikiInboxItem(root, { id: 'inb_0123456789abcdef0123456789abcdef' })).toBeUndefined()
+
+    const itemPath = join(root, '.dsh-ip-wiki', 'inbox', `${second.id}.json`)
+    await writeFile(itemPath, 'not json')
+    await expectInboxError(removeWikiInboxItem(root, { id: second.id }) as Promise<unknown>, '收件箱记录不是有效 JSON')
+    expect(await readFile(itemPath, 'utf8')).toBe('not json')
+
+    const restored = await importWikiInboxMaterial(root, { ...BASE, text: '另一份正文。' })
+    const results = await Promise.all([
+      removeWikiInboxItem(root, { id: again.id }),
+      removeWikiInboxItem(root, { id: restored.id }),
+    ])
+    expect(results).toEqual([
+      { id: again.id, source_id: again.source_id },
+      { id: restored.id, source_id: restored.source_id },
+    ])
   })
 })

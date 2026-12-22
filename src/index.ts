@@ -112,10 +112,13 @@ export {
   importWikiInboxMaterial,
   listWikiInboxItems,
   readWikiInboxItem,
+  removeWikiInboxItem,
   setWikiInboxStage,
   type InboxItem,
   type WikiInboxDetail,
   type WikiInboxMaterialRequest,
+  type WikiInboxRemoveRequest,
+  type WikiInboxRemoveResult,
   type WikiInboxStageRequest,
 } from './host/wiki-inbox'
 export {
@@ -285,6 +288,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           inboxItem: (id) => wikiInbox.readWikiInboxItem(root, id),
           importInbox: (request) => wikiInbox.importWikiInboxMaterial(root, request),
           setInboxStage: (request) => wikiInbox.setWikiInboxStage(root, request),
+          removeInbox: (request) => wikiInbox.removeWikiInboxItem(root, request),
         },
       }),
     }),

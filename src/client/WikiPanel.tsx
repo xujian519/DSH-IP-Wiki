@@ -854,6 +854,7 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
   const [formError, setFormError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmingRemove, setConfirmingRemove] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const listSeqRef = useRef(0)
   const detailSeqRef = useRef(0)
@@ -878,6 +879,7 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
 
   useEffect(() => {
     const seq = ++detailSeqRef.current
+    setConfirmingRemove(false)
     if (selectedId === null) {
       setDetail(null)
       setDetailError(null)
@@ -951,6 +953,23 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
     try {
       await api.setWikiInboxStage(id, 'discussing')
       setNotice(t.wikiInboxNoticeDiscussing)
+      setReloadToken(previous => previous + 1)
+    } catch (cause) {
+      setDetailError(describe(cause))
+    } finally {
+      setBusy(false)
+    }
+  }, [api, t])
+
+  const removeItem = useCallback(async (id: string): Promise<void> => {
+    setBusy(true)
+    setNotice(null)
+    setDetailError(null)
+    try {
+      await api.removeWikiInboxItem(id)
+      setConfirmingRemove(false)
+      setSelectedId(null)
+      setNotice(t.wikiInboxNoticeRemoved)
       setReloadToken(previous => previous + 1)
     } catch (cause) {
       setDetailError(describe(cause))
@@ -1154,8 +1173,8 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
             <span className="iw-chip">{`${t.wikiInboxBytes}：${String(detail.item.bytes)}`}</span>
             <span className="iw-chip">{`${t.wikiInboxSha}：${detail.item.content_sha256}`}</span>
           </div>
-          {detail.item.stage === 'received' ? (
-            <div className="iw-actions">
+          <div className="iw-actions">
+            {detail.item.stage === 'received' ? (
               <button
                 type="button"
                 className="iw-btn iw-btn-primary"
@@ -1164,9 +1183,39 @@ function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }
               >
                 {t.wikiInboxStart}
               </button>
+            ) : null}
+            <button
+              type="button"
+              className="iw-btn iw-btn-danger"
+              disabled={busy}
+              onClick={() => { setConfirmingRemove(true) }}
+            >
+              {t.wikiInboxRemove}
+            </button>
+          </div>
+          {detail.item.stage === 'discussing' ? <p className="iw-hint">{t.wikiInboxDiscussingHint}</p> : null}
+          {!confirmingRemove ? null : (
+            <div className="iw-confirm iw-confirm-stack" role="group" aria-label={t.wikiInboxRemoveAsk}>
+              <span className="iw-confirm-ask">{t.wikiInboxRemoveAsk}</span>
+              <div className="iw-confirm-actions">
+                <button
+                  type="button"
+                  className="iw-btn iw-btn-danger"
+                  disabled={busy}
+                  onClick={() => { void removeItem(detail.item.id) }}
+                >
+                  {t.wikiInboxRemoveConfirm}
+                </button>
+                <button
+                  type="button"
+                  className="iw-btn iw-btn-quiet"
+                  disabled={busy}
+                  onClick={() => { setConfirmingRemove(false) }}
+                >
+                  {t.cancel}
+                </button>
+              </div>
             </div>
-          ) : (
-            <p className="iw-hint">{t.wikiInboxDiscussingHint}</p>
           )}
           <h4>{t.wikiInboxOriginal}</h4>
           <pre className="iw-wiki-inbox-content">{detail.content}</pre>

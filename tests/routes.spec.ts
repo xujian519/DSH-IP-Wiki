@@ -107,6 +107,9 @@ function routeDeps(root: string): RouteDeps {
       setInboxStage: async () => {
         throw 'wiki inbox stage exploded'
       },
+      removeInbox: async () => {
+        throw 'wiki inbox remove exploded'
+      },
     },
   }
 }

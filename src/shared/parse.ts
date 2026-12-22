@@ -43,6 +43,7 @@ import type {
 import type {
   InboxItem,
   WikiInboxDetail,
+  WikiInboxRemoveResult,
 } from '../host/wiki-inbox'
 import type {
   LegacyMigrationArchiveBrowseRow,
@@ -1579,6 +1580,19 @@ export function parseWikiInboxDetail(value: unknown): WikiInboxDetail {
     item: parseInboxItemValue(item['item'], 'wiki inbox detail item'),
     source: parseSourceManifest(item['source'], 0),
     content: requiredText(item['content'], 'wiki inbox detail content'),
+  }
+}
+
+/**
+ * Read the removed material inbox record payload.
+ * @param value - the parsed JSON body carrying the removed record and retained source ids.
+ * @returns the removed record ids.
+ */
+export function parseWikiInboxRemoveResult(value: unknown): WikiInboxRemoveResult {
+  const removed = objectOf(value, 'wiki inbox remove')
+  return {
+    id: requiredText(removed['id'], 'wiki inbox remove id'),
+    source_id: requiredText(removed['source_id'], 'wiki inbox remove source_id'),
   }
 }
 

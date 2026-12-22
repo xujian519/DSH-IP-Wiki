@@ -140,6 +140,9 @@ export const WIKI_INBOX_MATERIAL_PATH = '/wiki/inbox/material'
 /** Route suffix for moving one inbox item between processing stages. */
 export const WIKI_INBOX_STAGE_PATH = '/wiki/inbox/stage'
 
+/** Route suffix for removing one inbox runtime record while keeping its Raw source. */
+export const WIKI_INBOX_REMOVE_PATH = '/wiki/inbox/remove'
+
 /** Route suffix for reading the legacy migration review overview. */
 export const WIKI_MIGRATION_PATH = '/wiki/migration'
 
@@ -215,6 +218,9 @@ export const WIKI_INBOX_MATERIAL_URL = `${ROUTE_PREFIX}${WIKI_INBOX_MATERIAL_PAT
 
 /** Absolute URL of the material inbox stage route. */
 export const WIKI_INBOX_STAGE_URL = `${ROUTE_PREFIX}${WIKI_INBOX_STAGE_PATH}`
+
+/** Absolute URL of the material inbox runtime record removal route. */
+export const WIKI_INBOX_REMOVE_URL = `${ROUTE_PREFIX}${WIKI_INBOX_REMOVE_PATH}`
 
 /** Absolute URL of the legacy migration review overview route. */
 export const WIKI_MIGRATION_URL = `${ROUTE_PREFIX}${WIKI_MIGRATION_PATH}`

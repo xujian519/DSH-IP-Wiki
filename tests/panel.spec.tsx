@@ -384,6 +384,9 @@ function stubApi(options: {
     async setWikiInboxStage() {
       throw new Error('unused in panel tests')
     },
+    async removeWikiInboxItem() {
+      throw new Error('unused in panel tests')
+    },
   }
 }
 

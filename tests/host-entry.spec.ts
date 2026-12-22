@@ -260,6 +260,7 @@ describe('apply', () => {
     await handler(request('GET', '/dsh-ip-wiki/wiki/inbox/item?id=missing'), res)
     await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/material', '{"title":"","source_type":"article","confidentiality":"internal","text":"x","origin":{"kind":"clip"}}'), res)
     await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/stage', '{"id":"inb_0123456789abcdef0123456789abcdef","stage":"discussing"}'), res)
+    await handler(request('POST', '/dsh-ip-wiki/wiki/inbox/remove', '{"id":"inb_0123456789abcdef0123456789abcdef"}'), res)
     expect(answers[0]).toEqual({ sourceManifests: [], sourceSummaries: [], knowledgePages: [], tagCatalog: { schema_version: 1, tags: [] } })
     expect(answers[1]).toEqual({ proposals: [] })
     expect(answers[2]).toEqual({ error: 'no proposal missing' })
@@ -292,6 +293,7 @@ describe('apply', () => {
     expect(answers[20]).toEqual({ error: 'no inbox item missing' })
     expect(answers[21]).toEqual({ error: '材料标题不能为空' })
     expect(answers[22]).toEqual({ error: '收件箱条目不存在：inb_0123456789abcdef0123456789abcdef' })
+    expect(answers[23]).toEqual({ error: 'no inbox item inb_0123456789abcdef0123456789abcdef' })
     await fixture.dispose()
   })
 

@@ -37,7 +37,7 @@ import type {
   LegacyMigrationEntryOriginal as MigrationOriginal,
   LegacyMigrationFlag,
 } from '../src/host/legacy-migration'
-import type { InboxItem, WikiInboxDetail } from '../src/host/wiki-inbox'
+import type { InboxItem, WikiInboxDetail, WikiInboxRemoveResult } from '../src/host/wiki-inbox'
 import type {
   LegacyMigrationArchiveBrowseRow,
   LegacyMigrationArchivePage,
@@ -769,6 +769,8 @@ interface StubOptions {
   readonly pendingInboxAdd?: boolean
   readonly failInboxStage?: string
   readonly pendingInboxStage?: boolean
+  readonly failInboxRemove?: string
+  readonly pendingInboxRemove?: boolean
   readonly tags?: readonly WikiTagSummary[]
   readonly proposals?: readonly WikiProposal[]
   readonly rows?: readonly WikiListRow[]
@@ -824,7 +826,7 @@ function oldApi(calls: string[]): Omit<HostApi,
   | 'fetchWikiTags' | 'fetchWikiTagCenter' | 'createWikiTagMerge' | 'createWikiTagUpdate' | 'createWikiTagUnmerge'
   | 'fetchWikiPages' | 'fetchWikiSearch' | 'fetchWikiDocument'
   | 'fetchWikiMigration' | 'fetchWikiMigrationEntry' | 'fetchWikiMigrationArchive' | 'decideWikiMigration' | 'reopenWikiMigration'
-  | 'fetchWikiInbox' | 'fetchWikiInboxItem' | 'addWikiInboxMaterial' | 'setWikiInboxStage'> {
+  | 'fetchWikiInbox' | 'fetchWikiInboxItem' | 'addWikiInboxMaterial' | 'setWikiInboxStage' | 'removeWikiInboxItem'> {
   return {
     async fetchTree() {
       calls.push('tree')
@@ -1211,6 +1213,16 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
       const updated = { ...base, stage }
       if (index !== -1) inboxItems[index] = updated
       return updated
+    },
+    async removeWikiInboxItem(id) {
+      calls.push(`inbox-remove:${id}`)
+      if (options.pendingInboxRemove === true) return new Promise<WikiInboxRemoveResult>(() => {})
+      if (options.failInboxRemove !== undefined) throw new Error(options.failInboxRemove)
+      const index = inboxItems.findIndex(item => item.id === id)
+      if (index === -1) throw new Error(`no inbox item ${id}`)
+      const [removed] = inboxItems.splice(index, 1) as [InboxItem]
+      inboxTexts.delete(id)
+      return { id: removed.id, source_id: removed.source_id }
     },
   }
 }
@@ -3064,6 +3076,51 @@ describe('the material inbox view', () => {
     expect(stageFailing.view.text()).toContain('整理失败')
     await stageFailing.view.unmount()
   })
+
+  it('removes an inbox record after confirmation and reports removal failures', async () => {
+    const first = inboxItem({ id: 'inb_aaaa0000000000000000000000000000', title: '待移除材料' })
+    const second = inboxItem({
+      id: 'inb_bbbb0000000000000000000000000000',
+      title: '保留材料',
+      source_id: 'src_inb_bbbb0000000000000000000000000000',
+    })
+    const { view, api } = await mountWiki({ inboxItems: [first, second] })
+    await view.click(inboxButton(view))
+    await view.flush()
+    await view.click(defined(view.all('button.iw-wiki-inbox-item')[0]))
+    await view.flush()
+    expect(view.text()).toContain('待移除材料')
+
+    await view.click(buttonWithText(view, '移除'))
+    expect(view.text()).toContain('从收件箱移除这条记录？Raw 原文会保留。')
+    await view.click(buttonWithText(view, '取消'))
+    expect(view.text()).not.toContain('从收件箱移除这条记录？Raw 原文会保留。')
+    expect(view.text()).toContain('待移除材料')
+    expect(api.calls.some(call => call.startsWith('inbox-remove:'))).toBe(false)
+
+    await view.click(buttonWithText(view, '移除'))
+    await view.click(buttonWithText(view, '确认移除'))
+    await view.flush()
+    expect(api.calls).toContain(`inbox-remove:${first.id}`)
+    expect(view.text()).toContain('已从收件箱移除，Raw 原文保留')
+    expect(view.text()).not.toContain('待移除材料')
+    expect(view.text()).toContain('保留材料')
+    expect(view.text()).toContain('收件箱材料（1）')
+    expect(view.text()).toContain('从上方选择一份材料查看原文。')
+    await view.unmount()
+
+    const failing = await mountWiki({ inboxItems: [first], failInboxRemove: '移除失败' })
+    await failing.view.click(inboxButton(failing.view))
+    await failing.view.flush()
+    await failing.view.click(defined(failing.view.all('button.iw-wiki-inbox-item')[0]))
+    await failing.view.flush()
+    await failing.view.click(buttonWithText(failing.view, '移除'))
+    await failing.view.click(buttonWithText(failing.view, '确认移除'))
+    await failing.view.flush()
+    expect(failing.view.text()).toContain('移除失败')
+    expect(failing.api.calls).toContain(`inbox-remove:${first.id}`)
+  })
+
 
   it('validates the material form and imports linked, file and pasted materials', async () => {
     const { view, api } = await mountWiki()
