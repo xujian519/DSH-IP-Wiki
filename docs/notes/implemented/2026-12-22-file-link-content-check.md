@@ -38,3 +38,5 @@ Status: implemented
 ## Consequences
 
 复核人现在能在迁入复核里直接看到旧链接指向的文件是否可读、是否为目录/二进制/超限文件、字节数、内容哈希和文本开头，无需离开面板打开文件；缺失链接仍保留路径和缺失状态，`missing_source_file` 标记口径不变。核对结果是扫描时的快照：文件后来被修改或删除不会自动刷新，需要重新扫描并导入无决定的清单；超限或二进制文件只保留大小与哈希；带锚点的纯文本抽取约定仍未提供。归档流导入目标库已由[旧工作台归档流导入目标库隐藏目录](2026-12-22-archive-stream-import.md)实现；把完整卡片元数据写入页面 Schema、`independent` 与已确认合并撤销仍未实现（见 [TECH_DEBT.md](../../TECH_DEBT.md)）。
+
+2026-12-22 全面审阅加固后：`file_link` 核对改为 `openSync(..., O_RDONLY | O_NONBLOCK)` + `fstatSync` + 有界 `readSync`（仍跟随符号链接，FIFO 等非普通文件记为 `not-file`），避免 stat→read 竞态；见[审阅加固修复](2026-12-22-review-hardening.md)。

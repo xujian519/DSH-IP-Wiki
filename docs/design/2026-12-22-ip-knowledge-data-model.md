@@ -75,7 +75,7 @@ Schema/
 | `superseded` | 已被另一页替代 | 历史入口可见，默认不读 |
 | `archived` | 人主动退出使用，但未指定新页替代 | 历史入口可见，默认不读 |
 
-待整理、正在讨论和待确认属于 Inbox 与批次状态，不写进正式页面状态。时间过期由 `scope.effective_to` 与查询时间计算，不把页面文件改成过期。
+待整理、正在讨论和待确认属于 Inbox 与批次状态，不写进正式页面状态。时间过期由 `scope.effective_to` 与查询时间计算，不把页面文件改成过期；当前实现在读取派生时把 `scope.uncertainty` 非空或 `effective_to` 已过的 `available` 页面/来源摘要标成 `needs_review`，不改写磁盘。
 
 ## 4. 原始来源与证据
 
@@ -154,7 +154,7 @@ Schema/
 | `procedures` | 是 | 例如 `examination / reexamination / invalidation / litigation`；空列表表示未限定程序 |
 | `effective_from` | 否 | 规则开始适用的已知日期；未知留空，不推断 |
 | `effective_to` | 否 | 结束日期；没有明确结束留空 |
-| `uncertainty` | 否 | 对范围本身仍有疑问时的一句说明；存在时默认进入待复核 |
+| `uncertainty` | 否 | 对范围本身仍有疑问时的一句说明；存在时读取派生为待复核（不改写文件） |
 
 辖区和程序的取值来自 Schema；新增值通过 Schema 版本确认后生效，界面不把中文名称当作身份。日期使用明确日期，未知不填，不能以今天或猜测值代替。主题、业务领域和临时归类继续使用自由标签，不放入 `scope`。
 
@@ -370,7 +370,7 @@ updated_at: 2026-12-22T16:50:00+08:00
 
 保存批次时先在内存中完成单记录 Schema 校验和整份 after-snapshot 的跨文件校验；提交 `available` 页面时还会核对 Raw 资产文件字节数/SHA-256、引文在抽取文本中逐字出现以及 locator 位置是否一致，再把新正文、前版备份、不可变版本与批次记录暂存到 `.dsh-ip-wiki/transactions/`。只有暂存完整后才写恢复日志；正文替换期间进程退出，下一次读取会依据日志恢复前版；`.dsh-ip-wiki/batches/<batch_id>.json` 最后出现并作为提交标记，此后中断的清理只会完成剩余写入。恢复遇到无法识别的手工修改时停止并报告冲突，不覆盖。
 
-读取统一走 `readWikiSnapshot()` 或 `readWikiDocuments()`，它会先恢复未完成的提交，再校验磁盘快照，并对每个 `available` 知识页和来源摘要执行同一套 Raw 核对（`web_anchor` 含保存的 HTML 快照核对）。资产缺失、字节数/SHA-256 不符、引文缺失或 locator 不一致时，只在返回值中把状态派生为 `needs_review`，不改写磁盘正文；源文件恢复后重新核对可回到 `available`。`draft`、`superseded` 和 `archived` 不因这项派生改变状态。当前串行化只覆盖单个 Host 进程；同一库由多个 Host 进程同时写入不在本期范围。索引失败不回滚已确认文件，而是把索引标为过期并重建。
+读取统一走 `readWikiSnapshot()` 或 `readWikiDocuments()`，它会先恢复未完成的提交，再校验磁盘快照，并对每个 `available` 知识页和来源摘要执行同一套 Raw 核对（`web_anchor` 含保存的 HTML 快照核对）；单次读取内按来源缓存资产与抽取文本核对结果。资产缺失、字节数/SHA-256 不符、引文缺失或 locator 不一致、来源清单缺失或不可读、`scope.uncertainty` 非空以及 `effective_to` 日期已过时，只在返回值中把状态派生为 `needs_review`，不改写磁盘正文；源文件恢复后重新核对可回到 `available`。`draft`、`superseded` 和 `archived` 不因这项派生改变状态。当前串行化只覆盖单个 Host 进程；同一库由多个 Host 进程同时写入不在本期范围。索引失败不回滚已确认文件，而是把索引标为过期并重建。
 
 ## 12. 与现有卡片字段的关系
 
@@ -384,4 +384,4 @@ updated_at: 2026-12-22T16:50:00+08:00
 
 正式知识页至少有一条证据或可追溯的经验来源，才能进入 `available`。这项条件阻止没有依据的模型综合直接成为可引用知识；个人经验通过复盘材料、旧条目或专门保存的经验记录作为来源，不要求外部法条或判决。
 
-没有可追溯依据的草稿可以保存和讨论，但不能成为正式知识。原先可用的页面在最后一条证据被清除或来源失效后进入 `needs_review`，直到补充新依据或明确归档。
+没有可追溯依据的草稿可以保存和讨论（Schema 允许 `status: draft` 使用空证据列表），但不能成为正式知识。原先可用的页面在最后一条证据被清除或来源失效后进入 `needs_review`，直到补充新依据或明确归档。

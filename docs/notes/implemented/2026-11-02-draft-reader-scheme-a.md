@@ -29,5 +29,5 @@ Status: implemented
 
 - 换来：先看差异再点确认落库；作废要再点继续；将弃用能读到标题，完整路径在悬停；新卡草稿也有种类芯片。
 - 付出：作废多一次点击。合并种类芯片不再带 warn 点，warn 留给状态确认和 `local-only` 策略。
-- 未做：草稿正文预览、目录、左栏队列改动、Host。真机视觉验收仍是[既有缺口](../../TECH_DEBT.md#无浏览器真机验证)。本轮证据是 jsdom（`tests/panel.spec.tsx`、`tests/client-parts.spec.tsx`）；这个仓库不起独立的面板页面。
+- 未做：草稿正文预览、目录、左栏队列改动、Host。真机视觉验收仍是[既有缺口](../../TECH_DEBT.md#真机浏览器验证覆盖的是已记录链路其余交互仍靠-jsdom)。本轮证据是 jsdom（`tests/panel.spec.tsx`、`tests/client-parts.spec.tsx`）；这个仓库不起独立的面板页面。
 - 卡片阅读器的删除行与确认条是[卡片阅读器方案 A](2026-11-02-card-reader-scheme-a.md)。队列短种类是[待确认草稿与门禁分组方案 B1](2026-11-02-lint-draft-queue-scheme-b1.md)。

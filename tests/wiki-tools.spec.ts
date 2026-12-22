@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type {
   ChangeBatchRecord,
@@ -156,6 +156,28 @@ describe('ip_wiki_v1_search', () => {
     expect(text).toContain('范围外候选 1 条')
     expect(text).toContain('ss_01JABC')
     expect(text).toContain('用 ip_wiki_v1_read(action="document", id="…")')
+  })
+
+  it('caps how many out-of-scope candidates are rendered into model text', async () => {
+    const { root, page: existing } = await setupWiki()
+    for (let index = 0; index < 21; index += 1) {
+      const draft = {
+        ...existing.record,
+        id: `kp_DR${String(index).padStart(2, '0')}`,
+        title: `候选 ${String(index)}`,
+        aliases: [],
+        status: 'draft',
+        tags: [],
+        relations: [],
+        updated_at: '2026-12-22T16:40:00+08:00',
+      }
+      await write(root, `Wiki/pages/${draft.id}.md`, document(draft as unknown as Record<string, unknown>, '\n# 候选\n\n创造性正文。\n'))
+    }
+    const tool = toolNamed(ipWikiV1Tools({ libraryRoot: root }), 'ip_wiki_v1_search')
+    const text = textOf(await tool.execute({ query: '创造性' }))
+    // 21 drafts plus the available source summary are out of scope.
+    expect(text).toContain('范围外候选 22 条')
+    expect(text).toContain('其余 2 条候选已省略')
   })
 
   it('filters by tags, statuses and kinds, and reports an empty answer', async () => {
@@ -494,14 +516,18 @@ describe('ip_wiki_v1_review', () => {
     const { root, page: existing } = await setupWiki()
     const tools = ipWikiV1Tools({ libraryRoot: root })
     await proposeRetitle(root, existing, 'bt_01JLOW', 'chg_LOW', '低风险改名')
-    const before = Date.now()
-    const text = textOf(await toolNamed(tools, 'ip_wiki_v1_review').execute({ action: 'confirm', id: 'bt_01JLOW' }))
-    expect(text).toContain('✅ 已确认提案 bt_01JLOW：写入 1 份（Wiki/pages/kp_01JABC.md@rv_')
-    expect(await readFile(join(root, 'Wiki/pages/kp_01JABC.md'), 'utf8')).toBe(changedText(existing, '低风险改名'))
-    const batch = JSON.parse(await readFile(join(root, '.dsh-ip-wiki/batches/bt_01JLOW.json'), 'utf8')) as ChangeBatchRecord
-    expect(batch.status).toBe('committed')
-    expect(Date.parse(batch.confirmed_at ?? '')).toBeGreaterThanOrEqual(0)
-    expect(Date.parse(batch.confirmed_at ?? '')).toBeGreaterThanOrEqual(before - 1000)
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-22T16:50:00.000Z'))
+    try {
+      const text = textOf(await toolNamed(tools, 'ip_wiki_v1_review').execute({ action: 'confirm', id: 'bt_01JLOW' }))
+      expect(text).toContain('✅ 已确认提案 bt_01JLOW：写入 1 份（Wiki/pages/kp_01JABC.md@rv_')
+      expect(await readFile(join(root, 'Wiki/pages/kp_01JABC.md'), 'utf8')).toBe(changedText(existing, '低风险改名'))
+      const batch = JSON.parse(await readFile(join(root, '.dsh-ip-wiki/batches/bt_01JLOW.json'), 'utf8')) as ChangeBatchRecord
+      expect(batch.status).toBe('committed')
+      expect(batch.confirmed_at).toBe('2026-12-22T16:50:00.000Z')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('confirms a key change with an explicit modified decision and revised document', async () => {

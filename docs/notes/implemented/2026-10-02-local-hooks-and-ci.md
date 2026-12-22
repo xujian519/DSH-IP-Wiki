@@ -36,7 +36,7 @@ Status: implemented
 
 `package.json` 加 `"packageManager": "pnpm@10.33.4"`，workflow 里的 `pnpm/action-setup` **不写** `version`。
 
-这是实测逼出来的：钩子环境里 `pnpm` 解析到 `/Users/xujian/.local/bin/pnpm`（corepack shim，无 `packageManager` 时取 corepack 的默认版本 11.18.0），而终端里是 10.33.4。pnpm 11 的 `pnpm exec` 会做依赖状态校验并顺手 `pnpm install`，那次安装失败——于是提交被拦下的**理由是 pnpm 崩了，而不是 oxlint 报错**。这正是规范里"假门禁"那一类：变红了，但红错了地方。钉住版本后，钩子、终端、CI 走同一个 pnpm。
+这是实测逼出来的：钩子环境里 `pnpm` 解析到 `~/.local/bin/pnpm`（corepack shim，无 `packageManager` 时取 corepack 的默认版本 11.18.0），而终端里是 10.33.4。pnpm 11 的 `pnpm exec` 会做依赖状态校验并顺手 `pnpm install`，那次安装失败——于是提交被拦下的**理由是 pnpm 崩了，而不是 oxlint 报错**。这正是规范里"假门禁"那一类：变红了，但红错了地方。钉住版本后，钩子、终端、CI 走同一个 pnpm。
 
 ### 5. 负控制
 

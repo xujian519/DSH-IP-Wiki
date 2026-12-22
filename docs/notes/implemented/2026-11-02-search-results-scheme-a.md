@@ -29,4 +29,4 @@ Status: implemented
 
 - 换来：一条命中能分开读到标题、状态、卡型、域、片段和一位小数的分数；出处默认不占行，展开仍能核对法条和来源路径。检索进行中和空列表不再长得一样。结果态里能看见标题筛选为什么不能用。
 - 付出：命中卡比 30px 树行高，一次检索的十张（`SEARCH_LIMIT`）比以前占更多滚动。分数从三位小数收成一位，`0.87` 与 `0.91` 都显示成 `0.9`。
-- 未做：结果顶栏方案 B、右栏阅读器、Host 检索算法、改 `SEARCH_LIMIT`、新依赖、虚拟列表。真机视觉验收仍是[既有缺口](../../TECH_DEBT.md#无浏览器真机验证)。本轮证据是 jsdom（`tests/panel.spec.tsx`、`tests/client-parts.spec.tsx`）；这个仓库不起独立的面板页面。
+- 未做：结果顶栏方案 B、右栏阅读器、Host 检索算法、改 `SEARCH_LIMIT`、新依赖、虚拟列表。真机视觉验收仍是[既有缺口](../../TECH_DEBT.md#真机浏览器验证覆盖的是已记录链路其余交互仍靠-jsdom)。本轮证据是 jsdom（`tests/panel.spec.tsx`、`tests/client-parts.spec.tsx`）；这个仓库不起独立的面板页面。

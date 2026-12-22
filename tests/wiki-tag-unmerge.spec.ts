@@ -491,6 +491,38 @@ describe('tag unmerge proposals', () => {
     }
   })
 
+  it('reports a corrupt catalog version file while locating the merge batch', async () => {
+    const { root } = await catalogRoot(MERGED_NOW)
+    const badText = 'schema_version: 1\ntags: [bad]\n'
+    const badSha = fileSha256(badText)
+    const badVersion = versionPath(root, 'tags', badSha)
+    await mkdir(dirname(badVersion), { recursive: true })
+    await writeFile(badVersion, badText, 'utf8')
+    const batch: ChangeBatchRecord = {
+      schema_version: 1,
+      id: 'bt_BADVERSION',
+      status: 'committed',
+      kind: 'manual',
+      schema_snapshot: currentSchemaSnapshot(),
+      confidentiality: 'public',
+      created_at: CREATED,
+      confirmed_at: CREATED,
+      changes: [{
+        id: 'chg_BADVER',
+        action: 'tag_catalog_change',
+        target_id: 'tags',
+        risk: 'low',
+        before_sha256: null,
+        after_sha256: badSha,
+        reason: '损坏版本',
+      }],
+    }
+    await write(root, '.dsh-ip-wiki/batches/bt_BADVERSION.json', JSON.stringify(batch))
+    await write(root, '.dsh-ip-wiki/batches/bt_BADVERSION2.json', JSON.stringify({ ...batch, id: 'bt_BADVERSION2' }))
+    const issues = await failedIssues(createTagUnmergeProposal(root, { merge_tag_id: 'tg_b' }))
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'schema-invalid' }))
+  })
+
   it('searches committed batch history conservatively through unusual catalog transitions', async () => {
     {
       const keepNoAlias: TagRecord = {

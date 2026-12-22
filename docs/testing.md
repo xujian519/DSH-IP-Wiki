@@ -11,9 +11,9 @@
 | 证明 | 断言什么 |
 |---|---|
 | `typecheck-contract.spec.ts` | 五个严格开关全为 true；`include` 覆盖 `src` 与 `tests` |
-| `lint-contract.spec.ts` | 用**项目自己的配置**跑 `tests/gates/fixtures/` 的三份坏代码，必须非零退出且报出对应规则；三条规则在配置里必须是 error；同一套参数跑 `src` 必须是 0 error |
-| `coverage-contract.spec.ts` | `perFile` 为 true 且四项阈值都是 100；`include` 未被收窄；`check` 仍串起三个代码门禁 |
-| `docs-links.spec.ts` | 中间那段的坏链接 fixture 必须被逐条点名；同一把尺子量真实的 `AGENTS.md` / `README.md` / `docs/**` 必须是 0 问题 |
+| `lint-contract.spec.ts` | 用**项目自己的配置**跑 `tests/gates/fixtures/` 的三份坏代码，必须非零退出且报出对应规则；三条规则在配置里必须是 error；断言并执行 `package.json` 的真实 `lint` 脚本（`.`、`--type-aware`、`--deny-warnings`、fixture 忽略模式） |
+| `coverage-contract.spec.ts` | 读取真实 `vitest.config.ts` 导出对象：`perFile` 为 true 且四项阈值都是 100；`include` 未被收窄；变异配置必须被检测；`check` 仍串起三个代码门禁 |
+| `docs-links.spec.ts` | 中间那段的坏链接 fixture 必须被逐条点名；同一把尺子量真实的 `AGENTS.md` / `README.md` / `HANDOFF.md` / `docs/**` 必须是 0 问题；文档中不得出现 `/Users/<name>/` 本机个人路径 |
 | `notes.spec.ts` | 坏的决策记录 fixture 必须被逐条点名（目录、`Status`、骨架四段、Alternatives 非空）；真实的 `docs/notes/**` 必须 0 问题 |
 | `data-model-schema.spec.ts` | 五类 v1 记录样本必须通过严格 JSON Schema；删掉证据、原文位置、理由、身份、路径约束或风险枚举后必须失败 |
 | `data-model-validator.spec.ts` | 合法快照必须通过；未知来源、引文哈希不符、失效标签、隐私越级、关系目标缺失、自关联、重复关系、摘要冲突与替代状态不一致必须被逐项点名 |

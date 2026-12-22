@@ -953,6 +953,22 @@ describe('the v1 wiki proposal write routes', () => {
       expect(response).toEqual({ status: 400, body: { error } })
     }
 
+    const overLarge = await request(base, confirmPath, {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'bt_X',
+        confirmed_at: '2026-12-22T16:50:00+08:00',
+        documents: [{ target_id: 'kp_X', content: 'x'.repeat(10 * 1024 * 1024) }],
+      }),
+    })
+    expect(overLarge).toEqual({ status: 413, body: { error: 'request body exceeds 10485760 bytes' } })
+    const largeButAllowed = await request(base, createPath, {
+      method: 'POST',
+      body: { batch: {}, documents: [{ target_id: 'kp_X', content: 'x'.repeat(70 * 1024) }] },
+    })
+    expect(largeButAllowed.status).toBe(400)
+    expect((largeButAllowed.body as { issues?: unknown[] }).issues).toBeDefined()
+
     const missingProposal = await request(base, confirmPath, {
       method: 'POST',
       body: { id: 'bt_MISSING', confirmed_at: '2026-12-22T16:50:00+08:00' },
@@ -977,7 +993,7 @@ describe('the v1 wiki proposal write routes', () => {
     expect(await request(base, `${urlFor(WIKI_MIGRATION_ARCHIVE_PATH)}?stream=drafts`))
       .toEqual({ status: 404, body: { error: '尚未导入迁移清单' } })
 
-    const hash = `sha256:${'d'.repeat(64)}`
+    const hash = fileSha256('旧经验正文')
     const inventory: LegacyMigrationInventory = {
       schema_version: 1,
       generated_at: '2026-12-22T09:00:00+08:00',
@@ -1067,7 +1083,7 @@ describe('the v1 wiki proposal write routes', () => {
       rows: [{ database: 'wb-a', id: '1', headline: 'turn', body: 'q' }],
     })
     expect((await request(base, `${archivePath}?stream=drafts&offset=1&limit=200`)).body)
-      .toMatchObject({ offset: 1, limit: 50, rows: [] })
+      .toMatchObject({ offset: 1, limit: 100, rows: [] })
     expect(await request(base, `${archivePath}?stream=bogus`))
       .toEqual({ status: 400, body: { error: 'stream must be one of drafts, recall_logs, task_memories' } })
     expect(await request(base, archivePath))

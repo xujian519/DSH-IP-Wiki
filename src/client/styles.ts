@@ -298,7 +298,14 @@ button.iw-chip:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .iw-lint-dot[data-tone='error'] { background: var(--dsw-alias-state-error-primary); }
 .iw-lint-dot[data-tone='warn'] { background: var(--dsw-alias-state-warn-primary); }
 .iw-row-title { display: block; }
-.iw-row-meta { display: block; margin-top: 2px; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.iw-row-meta {
+  display: block;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
 .iw-row-flat { padding-left: 8px; }
 .iw-empty { padding: 16px; color: var(--dsw-alias-label-secondary); font-size: 12px; text-align: center; }
 /* 检索进行中不是空列表：左对齐、主色、虚线框，不穿 .iw-empty 的居中灰字。 */
@@ -343,7 +350,7 @@ button.iw-chip:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .iw-read {
   flex: 1;
   min-width: 0;
-  overflow-x: hidden;
+  overflow-x: auto;
   overflow-y: auto;
   padding: 16px 24px 40px;
 }
@@ -592,6 +599,7 @@ button.iw-lint-group-title:hover { color: var(--dsw-alias-link); }
 }
 .iw-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 10px 0 4px;
 }
@@ -767,7 +775,7 @@ button.iw-lint-group-title:hover { color: var(--dsw-alias-link); }
   font-size: 12px;
   line-height: 1.5;
 }
-.iw-wiki-evidence-quote { display: block; color: var(--dsw-alias-label-primary); }
+.iw-wiki-evidence-quote { display: block; min-width: 0; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
 .iw-wiki-relations {
   max-width: 40em;
   margin: 10px 0 14px;
@@ -807,6 +815,7 @@ button.iw-lint-group-title:hover { color: var(--dsw-alias-link); }
   overflow-wrap: anywhere;
 }
 .iw-wiki-proposal-diff { margin: 6px 0; }
+.iw-wiki-proposal-meta-diff { margin: 0 0 8px; }
 .iw-wiki-proposal-diff .iw-diff { margin: 4px 0 0; }
 .iw-wiki-yaml-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
 .iw-wiki-proposal-edit { margin: 6px 0; }
@@ -911,6 +920,10 @@ button.iw-lint-group-title:hover { color: var(--dsw-alias-link); }
   flex-wrap: wrap;
   gap: 4px;
   margin: 8px 0;
+}
+.iw-wiki-tag-stats .iw-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .iw-wiki-tag-sample {
   display: flex;

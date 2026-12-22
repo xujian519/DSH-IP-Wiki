@@ -231,6 +231,8 @@ export interface WikiEffectiveScope {
 
 const DEFAULT_STATUSES: readonly PageStatus[] = ['available']
 const DEFAULT_KINDS: readonly WikiRecordKind[] = ['knowledge_page']
+/** Formal-hit cap used by searches that omit an explicit limit. */
+const DEFAULT_SEARCH_LIMIT = 50
 
 function effectiveScope(scope: WikiScope): WikiEffectiveScope {
   return {
@@ -405,7 +407,7 @@ export function searchWikiDocuments(library: WikiLibrary, query: string, scope: 
     return { query, scope: effective, hits: [], candidates: [], candidate_count: 0 }
   }
   const terms = normalizedQuery.split(/\s+/u)
-  const limit = scope.limit ?? Number.POSITIVE_INFINITY
+  const limit = scope.limit ?? DEFAULT_SEARCH_LIMIT
   const matched: RankedMatch[] = []
   const candidates: RankedMatch[] = []
   for (const document of library.documents) {

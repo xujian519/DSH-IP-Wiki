@@ -160,13 +160,15 @@ describe('reading a v1 Wiki snapshot', () => {
     await expect(readWikiSnapshot(root)).rejects.toThrow(/evidence/u)
   })
 
-  it('reports malformed source YAML and tag records with their file paths', async () => {
+  it('degrades pages whose source manifest is unreadable on read and still reports malformed tag records', async () => {
     const { root } = await setupWiki()
     await write(root, 'Raw/sources/src_01JABC/source.yaml', 'id: [unclosed')
-    await expect(readWikiSnapshot(root)).rejects.toMatchObject({
-      issues: [expect.objectContaining({ code: 'yaml-invalid', file: 'Raw/sources/src_01JABC/source.yaml' })],
-    })
+    const degraded = await readWikiSnapshot(root)
+    expect(degraded.sourceManifests).toEqual([])
+    expect(degraded.knowledgePages.map(page => page.status)).toEqual(['needs_review', 'needs_review'])
+    expect(degraded.sourceSummaries.map(summary => summary.status)).toEqual(['needs_review'])
     await write(root, 'Raw/sources/src_01JABC/source.yaml', stringifyYaml(fixture('source-manifest.yaml')))
+    expect((await readWikiSnapshot(root)).knowledgePages.map(page => page.status)).toEqual(['available', 'available'])
     await write(root, 'Wiki/tags.yaml', 'schema_version: 1\ntags: [bad]')
     const issues = await failedIssues(readWikiSnapshot(root))
     expect(issues).toContainEqual(expect.objectContaining({ code: 'schema-invalid', file: 'Wiki/tags.yaml' }))
@@ -553,7 +555,7 @@ describe('committing a Wiki change batch', () => {
     const request = { batch: pending, documents: [{ target_id: existing.record.id, content: text }] }
     expect((await failedIssues(commitWikiBatch(root, request))).map(item => item.code)).toContain('batch-not-committed')
 
-    const staleSchema = { ...valid, schema_snapshot: 'schema-v0' }
+    const staleSchema = { ...valid, schema_snapshot: `sha256:${'0'.repeat(64)}` }
     expect((await failedIssues(commitWikiBatch(root, { batch: staleSchema, documents: request.documents }))).map(item => item.code))
       .toContain('schema-snapshot-mismatch')
 
@@ -624,8 +626,15 @@ describe('committing a Wiki change batch', () => {
 
     const malformed = '# missing frontmatter\n'
     const malformedBatch = batch([{ ...validChange, after_sha256: fileSha256(malformed) }])
-    await expect(commitWikiBatch(root, { batch: malformedBatch, documents: [{ target_id: existing.record.id, content: malformed }] }))
-      .rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'frontmatter-invalid' })] })
+    const malformedIssues = await failedIssues(commitWikiBatch(root, {
+      batch: malformedBatch,
+      documents: [{ target_id: existing.record.id, content: malformed }],
+    }))
+    expect(malformedIssues).toContainEqual(expect.objectContaining({
+      code: 'frontmatter-invalid',
+      file: `documents/${existing.record.id}`,
+      recordId: existing.record.id,
+    }))
 
     const wrongId = changedPage(page('kp_01JWRONG'), '错身份')
     const wrongIdText = document(wrongId as unknown as Record<string, unknown>, '\n# 错身份\n')
@@ -686,6 +695,119 @@ describe('committing a Wiki change batch', () => {
       .rejects.toMatchObject({ issues: [expect.objectContaining({ code: 'no-op-change' })] })
   })
 
+  it('derives needs_review for uncertain or expired scope and tolerates a summary without scope', async () => {
+    const { root } = await setupWiki()
+    const writePage = async (id: string, scope: Record<string, unknown>): Promise<void> => {
+      const record = { ...page(id), scope }
+      await write(root, `Wiki/pages/${id}.md`, document(record as unknown as Record<string, unknown>, `\n# ${id}\n`))
+    }
+    await writePage('kp_01JUNC', { jurisdictions: ['CN'], procedures: [], uncertainty: '范围待确认' })
+    await writePage('kp_01JPAST', { jurisdictions: [], procedures: [], effective_to: '2020-01-01' })
+    await writePage('kp_01JFUTURE', { jurisdictions: [], procedures: [], effective_to: '2099-12-31' })
+    await writePage('kp_01JOMIT', { jurisdictions: [], procedures: [] })
+    const summary = fixture<SourceSummaryRecord>('source-summary.yaml') as unknown as Record<string, unknown>
+    Reflect.deleteProperty(summary, 'scope')
+    await write(root, 'Wiki/sources/ss_01JABC.md', document(summary, '\n# 来源摘要\n'))
+    const snapshot = await readWikiSnapshot(root)
+    const statusOf = (id: string) => snapshot.knowledgePages.find(item => item.id === id)?.status
+    expect(statusOf('kp_01JUNC')).toBe('needs_review')
+    expect(statusOf('kp_01JPAST')).toBe('needs_review')
+    expect(statusOf('kp_01JFUTURE')).toBe('available')
+    expect(statusOf('kp_01JOMIT')).toBe('available')
+    expect(snapshot.sourceSummaries.find(item => item.id === 'ss_01JABC')?.status).toBe('available')
+  })
+
+  it('compares records structurally across key order, empty optionals and reordered evidence', async () => {
+    const { root, page: existing } = await setupWiki()
+    const record = existing.record
+    const frontmatterMatch = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u.exec(existing.content) as RegExpExecArray
+    const existingBody = existing.content.slice(frontmatterMatch[0].length)
+    const after = {
+      updated_at: '2026-12-22T17:00:00+08:00',
+      created_at: record.created_at,
+      evidence: record.evidence,
+      scope: { procedures: ['invalidation', 'examination', 'reexamination'], jurisdictions: ['CN'] },
+      confidentiality: record.confidentiality,
+      status: record.status,
+      record_type: record.record_type,
+      title: '重排标题',
+      id: record.id,
+      schema_version: 1,
+      aliases: [],
+      tags: record.tags,
+    }
+    const afterText = document(after as unknown as Record<string, unknown>, existingBody)
+    const migrationAfter = {
+      ...after,
+      migration: {
+        system: 'patent-workbench',
+        source_batch: 'mig_test',
+        imported_at: '2026-12-22T10:00:00Z',
+        original_records: [{ database: 'wb', kind: 'note', tags: ['旧标签'] }],
+      },
+    }
+    const migrationText = document(migrationAfter as unknown as Record<string, unknown>, existingBody)
+    const migrationBatch = batch([{
+      id: 'chg_MIGFIELD', action: 'retitle', target_id: record.id, risk: 'low',
+      before_sha256: fileSha256(existing.content), after_sha256: fileSha256(migrationText), reason: '夹带审计字段',
+    }], undefined, 'bt_MIGFIELD')
+    expect((await failedIssues(commitWikiBatch(root, {
+      batch: migrationBatch,
+      documents: [{ target_id: record.id, content: migrationText }],
+    }))).map(item => item.code)).toContain('action-mismatch')
+
+    const normalizedBatch = batch([{
+      id: 'chg_NORM', action: 'retitle', target_id: record.id, risk: 'low',
+      before_sha256: fileSha256(existing.content), after_sha256: fileSha256(afterText), reason: '重排键顺序',
+    }], undefined, 'bt_NORMALIZED')
+    await commitWikiBatch(root, {
+      batch: normalizedBatch,
+      documents: [{ target_id: record.id, content: afterText }],
+    })
+    const snapshot = await readWikiSnapshot(root)
+    expect(snapshot.knowledgePages.find(item => item.id === record.id)?.title).toBe('重排标题')
+  })
+
+  it('commits an updated summary that has no optional scope', async () => {
+    const { root } = await setupWiki()
+    const summary = fixture<SourceSummaryRecord>('source-summary.yaml') as unknown as Record<string, unknown>
+    Reflect.deleteProperty(summary, 'scope')
+    const beforeText = document(summary, '\n# 来源摘要\n')
+    await write(root, 'Wiki/sources/ss_01JABC.md', beforeText)
+    const after = { ...summary, title: '无范围摘要更新', updated_at: '2026-12-22T17:00:00+08:00' }
+    const afterText = document(after, '\n# 无范围摘要更新\n')
+    const value = batch([{
+      id: 'chg_NOSCOPE', action: 'update', target_id: 'ss_01JABC', risk: 'key',
+      before_sha256: fileSha256(beforeText), after_sha256: fileSha256(afterText), reason: '更新无范围摘要',
+    }], [{ change_id: 'chg_NOSCOPE', decision: 'accepted', decided_at: '2026-12-22T16:50:00+08:00' }], 'bt_NOSCOPE')
+    await commitWikiBatch(root, { batch: value, documents: [{ target_id: 'ss_01JABC', content: afterText }] })
+    const snapshot = await readWikiSnapshot(root)
+    expect(snapshot.sourceSummaries.find(item => item.id === 'ss_01JABC')?.title).toBe('无范围摘要更新')
+  })
+
+  it('refuses reviving a merged tag while pages still point at the merge target', async () => {
+    const { root } = await setupWiki()
+    const before = fixture<TagCatalogRecord>('tag-catalog.yaml')
+    const after: TagCatalogRecord = {
+      schema_version: 1,
+      tags: before.tags.map(tag => tag.id === 'tg_oldcreative'
+        ? { id: tag.id, label: tag.label, status: 'active' as const, created_at: '2026-12-22T10:10:00+08:00' }
+        : tag),
+    }
+    const currentBytes = await readFile(join(root, 'Wiki/tags.yaml'))
+    const afterText = stringifyYaml(after)
+    const value = batch([{
+      id: 'chg_REVIVE', action: 'tag_catalog_change', target_id: 'tags', risk: 'low',
+      before_sha256: fileSha256(currentBytes), after_sha256: fileSha256(afterText), reason: '直接恢复',
+    }], undefined, 'bt_REVIVE')
+    const issues = await failedIssues(commitWikiBatch(root, {
+      batch: value,
+      documents: [{ target_id: 'tags', content: afterText }],
+    }))
+    expect(issues).toContainEqual(expect.objectContaining({ code: 'tag-catalog-invalid' }))
+    expect(issues.map(item => item.message).join()).toContain('已合并标签仍有页面指向合并目标')
+  })
+
   it('commits source summaries through the same gate and paths', async () => {
     const { root } = await setupWiki()
     const manifest = fixture<SourceManifestRecord>('source-manifest.yaml') as unknown as Record<string, unknown>
@@ -733,6 +855,7 @@ describe('committing a Wiki change batch', () => {
   })
 
   it('rolls page writes back when publishing the batch marker fails', async () => {
+    if (process.getuid?.() === 0) return
     const { root, page: existing } = await setupWiki()
     const text = changedPageText(existing, '失败回滚')
     const batches = join(root, '.dsh-ip-wiki/batches')
@@ -1069,6 +1192,18 @@ describe('recovering interrupted Wiki commits', () => {
     await expect(recoverPendingBatchCommits(root)).rejects.toMatchObject({
       issues: [expect.objectContaining({ code: 'invalid-journal' })],
     })
+    for (const commit of [null, [], 'text']) {
+      await write(root, path, JSON.stringify({
+        schema_version: 1,
+        status: 'applying',
+        batch_id: 'bt_BROKEN',
+        commit,
+        operations: [],
+      }))
+      await expect(recoverPendingBatchCommits(root)).rejects.toMatchObject({
+        issues: [expect.objectContaining({ code: 'invalid-journal' })],
+      })
+    }
   })
 
   it('rejects journal paths that leave or alias the library root', async () => {

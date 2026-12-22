@@ -16,20 +16,23 @@
  * @module dsh-ip-wiki/client/WikiPanel
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { parse as parseYaml } from 'yaml'
 import type {
   BatchDecision,
   ChangeAction,
+  ChangeBatchChange,
   ChangeBatchRecord,
   Confidentiality,
   EvidenceRole,
+  KnowledgePageRecord,
   PageStatus,
   RelationType,
+  SourceSummaryRecord,
 } from '../host/data-model'
 import type {
   LegacyFileLink,
   LegacyFileLinkCheck,
   LegacyFileLinkCheckStatus,
-  LegacyMigrationEntryOriginal,
   LegacyMigrationFlag,
 } from '../host/legacy-migration'
 import type {
@@ -232,6 +235,18 @@ const MIGRATION_ARCHIVE_STREAM_LABELS: Readonly<Record<LegacyMigrationArchiveStr
   task_memories: 'wikiMigrationArchiveTaskMemories',
 }
 
+/** Apply a response or error only while its request is still the latest one. */
+function whenCurrent(guard: { readonly current: number }, seq: number, apply: () => void): void {
+  if (guard.current === seq) apply()
+}
+
+function layerForRow(row: WikiListRow): Layer {
+  if (row.record_type === 'source_summary') return 'sources'
+  if (row.status === 'draft') return 'draft'
+  if (row.status === 'needs_review') return 'needs_review'
+  return 'available'
+}
+
 function cardStatusLabel(status: string, t: Messages): string {
   const key = CARD_STATUS_LABEL_KEYS[status]
   return key === undefined ? status : t[key]
@@ -284,6 +299,8 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
   const [review, setReview] = useState<LegacyMigrationReview | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const [targetsError, setTargetsError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [group, setGroup] = useState('all')
   const [query, setQuery] = useState('')
@@ -298,64 +315,90 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
   const [archivePage, setArchivePage] = useState<LegacyMigrationArchivePage | null>(null)
   const [archiveLoading, setArchiveLoading] = useState(false)
   const [archiveError, setArchiveError] = useState<string | null>(null)
+  const reviewSeqRef = useRef(0)
+  const detailSeqRef = useRef(0)
+  const targetsSeqRef = useRef(0)
+  const archiveSeqRef = useRef(0)
 
   useEffect(() => {
+    const seq = ++reviewSeqRef.current
     setLoading(true)
     void (async () => {
       try {
-        setReview(await api.fetchWikiMigration())
-        setError(null)
+        const next = await api.fetchWikiMigration()
+        whenCurrent(reviewSeqRef, seq, () => {
+          setReview(next)
+          setError(null)
+        })
       } catch (cause) {
-        setReview(null)
-        setError(describe(cause))
+        whenCurrent(reviewSeqRef, seq, () => {
+          setReview(null)
+          setError(describe(cause))
+        })
       } finally {
-        setLoading(false)
+        whenCurrent(reviewSeqRef, seq, () => { setLoading(false) })
       }
     })()
   }, [api, reloadToken])
 
   useEffect(() => {
+    const seq = ++detailSeqRef.current
     if (selectedSha === null) {
       setDetail(null)
+      setDetailError(null)
       return
     }
     setDetail(null)
+    setDetailError(null)
     void (async () => {
       try {
-        setDetail(await api.fetchWikiMigrationEntry(selectedSha))
+        const next = await api.fetchWikiMigrationEntry(selectedSha)
+        whenCurrent(detailSeqRef, seq, () => { setDetail(next) })
       } catch (cause) {
-        setError(describe(cause))
+        whenCurrent(detailSeqRef, seq, () => { setDetailError(describe(cause)) })
       }
     })()
   }, [api, selectedSha, reloadToken])
 
   useEffect(() => {
+    const seq = ++targetsSeqRef.current
     if (destination !== 'merge') return
+    setTargetsError(null)
     void (async () => {
       try {
-        setTargets(await api.fetchWikiPages({ statuses: ['available'], kinds: ['knowledge_page'] }))
+        const next = await api.fetchWikiPages({ statuses: ['available'], kinds: ['knowledge_page'] })
+        whenCurrent(targetsSeqRef, seq, () => { setTargets(next) })
       } catch (cause) {
-        setError(describe(cause))
-        setTargets([])
+        whenCurrent(targetsSeqRef, seq, () => {
+          setTargetsError(describe(cause))
+          setTargets([])
+        })
       }
     })()
   }, [api, destination, reloadToken])
 
   useEffect(() => {
+    const seq = ++archiveSeqRef.current
     if (review?.archive === undefined) {
       setArchivePage(null)
+      setArchiveError(null)
       return
     }
     setArchiveLoading(true)
     void (async () => {
       try {
-        setArchivePage(await api.fetchWikiMigrationArchive(archiveStream, archiveOffset, MIGRATION_ARCHIVE_PAGE_SIZE))
-        setArchiveError(null)
+        const next = await api.fetchWikiMigrationArchive(archiveStream, archiveOffset, MIGRATION_ARCHIVE_PAGE_SIZE)
+        whenCurrent(archiveSeqRef, seq, () => {
+          setArchivePage(next)
+          setArchiveError(null)
+        })
       } catch (cause) {
-        setArchivePage(null)
-        setArchiveError(describe(cause))
+        whenCurrent(archiveSeqRef, seq, () => {
+          setArchivePage(null)
+          setArchiveError(describe(cause))
+        })
       } finally {
-        setArchiveLoading(false)
+        whenCurrent(archiveSeqRef, seq, () => { setArchiveLoading(false) })
       }
     })()
   }, [api, review?.archive, archiveStream, archiveOffset, reloadToken])
@@ -409,6 +452,7 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
 
   if (loading) return <div className="iw-hint">{t.loading}</div>
   if (review === null) return <div className="iw-hint">{error}</div>
+  const detailProposalId = detail === null ? undefined : detail.decision?.proposal_id
 
   const trimmed = query.trim().toLowerCase()
   const visibleEntries = review.entries.filter((entry) => {
@@ -453,7 +497,7 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
                 </button>
               ))}
             </div>
-            {archiveError === null ? null : <div className="iw-error">{archiveError}</div>}
+            {archiveError === null ? null : <div className="iw-error" role="alert">{archiveError}</div>}
             {archiveLoading ? (
               <div className="iw-hint">{t.loading}</div>
             ) : archivePage === null ? null : (
@@ -501,7 +545,7 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
           </section>
         </>
       )}
-      {error === null ? null : <div className="iw-error">{error}</div>}
+      {error === null ? null : <div className="iw-error" role="alert">{error}</div>}
       <div className="iw-wiki-migration-filters">
         <label className="iw-wiki-tag-field">
           <span>{t.wikiMigrationGroup}</span>
@@ -571,7 +615,7 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
         ))}
       </div>
       {selectedSha === null ? null : detail === null ? (
-        <div className="iw-hint">{error ?? t.loading}</div>
+        <div className="iw-hint">{detailError ?? t.loading}</div>
       ) : (
         <section className="iw-wiki-migration-detail">
           <div className="iw-wiki-migration-head">
@@ -586,7 +630,7 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
           </div>
           <h4>{t.wikiMigrationOriginal}</h4>
           <div className="iw-wiki-migration-body">
-            {(detail.entry.originals[0] as LegacyMigrationEntryOriginal).content_md}
+            {detail.entry.originals[0]?.content_md ?? ''}
           </div>
           <h4>{t.wikiMigrationOriginals}</h4>
           <div className="iw-wiki-migration-originals">
@@ -644,6 +688,7 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
                     {targets.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}
                   </select>
                   {targets.length === 0 ? <span className="iw-hint">{t.wikiMigrationNoTargets}</span> : null}
+                  {targetsError === null ? null : <div className="iw-error" role="alert">{targetsError}</div>}
                 </label>
               ) : null}
               <div className="iw-wiki-migration-actions">
@@ -674,13 +719,13 @@ function MigrationReview({ api, t, onDecided, onOpenProposal }: {
                 <p className="iw-hint">{t.wikiMigrationLockedMerge}</p>
               )}
               <div className="iw-wiki-migration-actions">
-                {detail.proposal_pending ? (
+                {detail.proposal_pending && detailProposalId !== undefined ? (
                   <button
                     type="button"
                     className="iw-btn"
                     disabled={busy}
                     onClick={() => {
-                      onOpenProposal(detail.decision?.proposal_id as string)
+                      onOpenProposal(detailProposalId)
                     }}
                   >
                     {t.wikiMigrationOpenProposal}
@@ -778,9 +823,52 @@ function tagLabels(ids: readonly string[], tags: readonly WikiTagSummary[]): str
   return ids.map(id => tagLabel(id, tags)).join('、')
 }
 
+/** What a proposal document would replace: metadata, body and exact current file hash. */
+interface ProposalBase {
+  readonly record: KnowledgePageRecord | SourceSummaryRecord
+  readonly body: string
+  readonly sha256?: string
+}
+
 /** The Markdown body after a document's frontmatter. */
 function documentBody(content: string): string {
   return parseFrontmatter(content).body
+}
+
+/** Parse the YAML frontmatter object of a proposal document, or `undefined` when malformed. */
+function proposalMetadataOf(content: string): Record<string, unknown> | undefined {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content)
+  if (match === null) return undefined
+  try {
+    const parsed: unknown = parseYaml(match[1] as string)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>
+    return `{${Object.keys(record)
+      .filter(key => record[key] !== undefined)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+/** Top-level frontmatter fields whose proposal value differs from the current record. */
+function changedMetadataFields(
+  current: Record<string, unknown>,
+  proposed: Record<string, unknown>,
+): readonly string[] {
+  const keys = [...new Set([...Object.keys(current), ...Object.keys(proposed)])].sort()
+  return keys.filter(key => stableJson(current[key]) !== stableJson(proposed[key]))
 }
 
 /** Rewrite only the Markdown body, preserving the frontmatter bytes exactly. */
@@ -948,12 +1036,12 @@ function WikiHitRow({ hit, tags, t, selected, onOpen }: {
   )
 }
 
-/** The body difference one proposal document would make, or its tag YAML. */
+/** The body and metadata difference one proposal document would make, or its tag YAML. */
 function ProposalBodyDiff({ targetId, action, content, base, t }: {
   readonly targetId: string
   readonly action: ChangeAction
   readonly content: string
-  readonly base: string | null | undefined
+  readonly base: ProposalBase | null | undefined
   readonly t: Messages
 }): ReactNode {
   if (targetId === 'tags') {
@@ -964,14 +1052,25 @@ function ProposalBodyDiff({ targetId, action, content, base, t }: {
       </div>
     )
   }
-  const before = action === 'create' ? '' : base
+  const before = action === 'create' ? '' : base?.body
   if (typeof before !== 'string') {
     return <div className="iw-hint">{t.wikiProposalCurrentUnavailable}</div>
   }
+  const currentRecord = action === 'create' ? undefined : base?.record
+  const proposed = proposalMetadataOf(content)
+  const changedFields = currentRecord === undefined || proposed === undefined
+    ? []
+    : changedMetadataFields(currentRecord as unknown as Record<string, unknown>, proposed)
   const diff = diffLines(before, documentBody(content))
   const counts = diffCounts(diff)
   return (
     <div className="iw-wiki-proposal-diff">
+      {changedFields.length === 0 ? null : (
+        <div className="iw-wiki-proposal-meta-diff">
+          <div className="iw-section-title">{t.wikiProposalMetadata}</div>
+          <div className="iw-row-meta">{`${t.wikiProposalMetadataChanged}：${changedFields.join('、')}`}</div>
+        </div>
+      )}
       <div className="iw-section-title">{t.wikiProposalBody}</div>
       {counts.added === 0 && counts.removed === 0 ? (
         <div className="iw-hint">{t.wikiBodyUnchanged}</div>
@@ -995,7 +1094,7 @@ function ProposalBodyDiff({ targetId, action, content, base, t }: {
 /** The reader pane for one pending proposal and its per-change decisions. */
 function ProposalReader({ proposal, bases, t, busy, onConfirm, onReject }: {
   readonly proposal: WikiProposal
-  readonly bases: Readonly<Record<string, string | null>>
+  readonly bases: Readonly<Record<string, ProposalBase | null>>
   readonly t: Messages
   readonly busy: boolean
   readonly onConfirm: (decisions: readonly BatchDecision[], documents: readonly BatchDocument[]) => void
@@ -1009,6 +1108,12 @@ function ProposalReader({ proposal, bases, t, busy, onConfirm, onReject }: {
   const undecidedKeys = batch.changes.filter(
     change => change.risk === 'key' && choices[change.id] === undefined,
   ).length
+  const isStale = (change: ChangeBatchChange): boolean => {
+    if (change.before_sha256 === null) return false
+    const base = bases[change.target_id]
+    return base !== undefined && base !== null && base.sha256 !== undefined && base.sha256 !== change.before_sha256
+  }
+  const staleCount = batch.changes.filter(isStale).length
   const documentFor = (targetId: string): BatchDocument | undefined =>
     proposal.documents.find(document => document.target_id === targetId)
   const effectiveContent = (changeId: string, document: BatchDocument): string => {
@@ -1086,6 +1191,7 @@ function ProposalReader({ proposal, bases, t, busy, onConfirm, onReject }: {
               ) : null}
             </div>
             <div className="iw-row-meta">{change.reason}</div>
+            {isStale(change) ? <div className="iw-error" role="alert">{t.wikiProposalStale}</div> : null}
             {document === undefined ? (
               <div className="iw-hint">{t.wikiProposalMissingDoc}</div>
             ) : editingThis ? (
@@ -1172,7 +1278,7 @@ function ProposalReader({ proposal, bases, t, busy, onConfirm, onReject }: {
       })}
       {undecidedKeys === 0 ? null : <div className="iw-hint">{t.wikiDecideKeyFirst}</div>}
       {!confirmingReject ? null : (
-        <div className="iw-confirm iw-confirm-stack">
+        <div className="iw-confirm iw-confirm-stack" role="group" aria-label={t.wikiRejectProposalAsk}>
           <span className="iw-confirm-ask">{t.wikiRejectProposalAsk}</span>
           <div className="iw-confirm-actions">
             <button
@@ -1186,6 +1292,7 @@ function ProposalReader({ proposal, bases, t, busy, onConfirm, onReject }: {
             <button
               type="button"
               className="iw-btn iw-btn-quiet"
+              disabled={busy}
               onClick={() => { setConfirmingReject(false) }}
             >
               {t.cancel}
@@ -1197,7 +1304,7 @@ function ProposalReader({ proposal, bases, t, busy, onConfirm, onReject }: {
         <button
           type="button"
           className="iw-btn iw-btn-primary"
-          disabled={busy || undecidedKeys > 0}
+          disabled={busy || undecidedKeys > 0 || staleCount > 0}
           onClick={() => { onConfirm(collectedDecisions(), collectedDocuments()) }}
         >
           {t.wikiConfirmProposal}
@@ -1628,18 +1735,22 @@ function WikiHomeReader({ recent, tags, pinned, proposals, t, onContinue, onOpen
   )
 }
 
-/** Read the current bodies a proposal's non-create documents would replace. */
+/** Read the current documents a proposal's non-create changes would replace. */
 async function loadProposalBases(
   api: HostApi,
   proposal: WikiProposal,
-): Promise<Record<string, string | null>> {
+): Promise<Record<string, ProposalBase | null>> {
   const targets = proposal.batch.changes
     .filter(change => change.target_id !== 'tags' && change.action !== 'create')
     .map(change => change.target_id)
-  const entries = await Promise.all(targets.map(async (targetId): Promise<[string, string | null]> => {
+  const entries = await Promise.all(targets.map(async (targetId): Promise<[string, ProposalBase | null]> => {
     try {
       const detail = await api.fetchWikiDocument(targetId)
-      return [targetId, detail.document.body]
+      return [targetId, {
+        record: detail.document.record,
+        body: detail.document.body,
+        ...(detail.document.sha256 === undefined ? {} : { sha256: detail.document.sha256 }),
+      }]
     } catch {
       return [targetId, null]
     }
@@ -1666,9 +1777,9 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
   const [selection, setSelection] = useState<Selection | null>(null)
   const [detail, setDetail] = useState<WikiDocumentDetail | null>(null)
   const [proposalView, setProposalView] = useState<WikiProposal | null>(null)
-  const [proposalBases, setProposalBases] = useState<Readonly<Record<string, string | null>>>({})
+  const [proposalBases, setProposalBases] = useState<Readonly<Record<string, ProposalBase | null>>>({})
   const [readerLoading, setReaderLoading] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
   const [notice, setNotice] = useState<{ readonly kind: 'ok' | 'warn'; readonly text: string } | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [query, setQuery] = useState('')
@@ -1685,8 +1796,29 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
   const restoreScrollRef = useRef<number | null>(null)
   const readRef = useRef<HTMLElement | null>(null)
   const lastScrollSaveRef = useRef(0)
+  const tagsSeqRef = useRef(0)
+  const tagCenterSeqRef = useRef(0)
+  const pagesSeqRef = useRef(0)
+  const selectionSeqRef = useRef(0)
+  const searchSeqRef = useRef(0)
+  const lastSelectionRef = useRef<Selection | null>(null)
+  const failed = Object.values(errors)[0] ?? null
+
+  const clearError = useCallback((area: string): void => {
+    setErrors((previous) => {
+      if (!(area in previous)) return previous
+      const next = { ...previous }
+      delete next[area]
+      return next
+    })
+  }, [])
+
+  const reportError = useCallback((area: string, cause: unknown): void => {
+    setErrors(previous => ({ ...previous, [area]: describe(cause) }))
+  }, [])
 
   const reload = useCallback((): void => {
+    setErrors({})
     setReloadToken(previous => previous + 1)
   }, [])
 
@@ -1699,53 +1831,70 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
   }, [pinnedTagIds])
 
   useEffect(() => {
+    const seq = ++tagsSeqRef.current
     setTagsLoading(true)
+    clearError('tags')
     void (async () => {
       try {
         const [nextTags, nextProposals] = await Promise.all([api.fetchWikiTags(), api.fetchWikiProposals()])
-        setTags(nextTags)
-        setProposals(nextProposals)
+        whenCurrent(tagsSeqRef, seq, () => {
+          setTags(nextTags)
+          setProposals(nextProposals)
+        })
       } catch (cause) {
-        setFailed(describe(cause))
+        whenCurrent(tagsSeqRef, seq, () => { reportError('tags', cause) })
       } finally {
-        setTagsLoading(false)
+        whenCurrent(tagsSeqRef, seq, () => { setTagsLoading(false) })
       }
     })()
-  }, [api, reloadToken])
+  }, [api, reloadToken, clearError, reportError])
 
   useEffect(() => {
+    const seq = ++tagCenterSeqRef.current
     setTagCenterLoading(true)
+    clearError('tagCenter')
     void (async () => {
       try {
-        setTagCenter(await api.fetchWikiTagCenter())
+        const next = await api.fetchWikiTagCenter()
+        whenCurrent(tagCenterSeqRef, seq, () => { setTagCenter(next) })
       } catch (cause) {
-        setFailed(describe(cause))
-        setTagCenter(null)
+        whenCurrent(tagCenterSeqRef, seq, () => {
+          reportError('tagCenter', cause)
+          setTagCenter(null)
+        })
       } finally {
-        setTagCenterLoading(false)
+        whenCurrent(tagCenterSeqRef, seq, () => { setTagCenterLoading(false) })
       }
     })()
-  }, [api, reloadToken])
+  }, [api, reloadToken, clearError, reportError])
 
   useEffect(() => {
+    const seq = ++pagesSeqRef.current
     setPagesLoading(true)
+    clearError('pages')
     const spec = LAYER_SCOPES[layer]
     const scope: WikiSearchOptions = selectedTags.length === 0
       ? { statuses: spec.statuses, kinds: spec.kinds }
       : { tags: selectedTags, statuses: spec.statuses, kinds: spec.kinds }
     void (async () => {
       try {
-        setPages(await api.fetchWikiPages(scope))
+        const next = await api.fetchWikiPages(scope)
+        whenCurrent(pagesSeqRef, seq, () => { setPages(next) })
       } catch (cause) {
-        setFailed(describe(cause))
-        setPages([])
+        whenCurrent(pagesSeqRef, seq, () => {
+          reportError('pages', cause)
+          setPages([])
+        })
       } finally {
-        setPagesLoading(false)
+        whenCurrent(pagesSeqRef, seq, () => { setPagesLoading(false) })
       }
     })()
-  }, [api, layer, selectedTags, reloadToken])
+  }, [api, layer, selectedTags, reloadToken, clearError, reportError])
 
   useEffect(() => {
+    const seq = ++selectionSeqRef.current
+    const isNewSelection = lastSelectionRef.current !== selection
+    lastSelectionRef.current = selection
     if (selection === null || selection.kind !== 'document') {
       setScrollTop(readRef.current, 0)
     }
@@ -1754,6 +1903,7 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
       setProposalView(null)
       setProposalBases({})
       setReaderLoading(false)
+      clearError('selection')
       return
     }
     if (selection.kind === 'tagCenter' || selection.kind === 'tagCompare' || selection.kind === 'tagEdit') {
@@ -1761,6 +1911,7 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
       setProposalView(null)
       setProposalBases({})
       setReaderLoading(false)
+      clearError('selection')
       return
     }
     if (selection.kind === 'migration') {
@@ -1768,50 +1919,60 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
       setProposalView(null)
       setProposalBases({})
       setReaderLoading(false)
+      clearError('selection')
       return
     }
     setReaderLoading(true)
+    clearError('selection')
     void (async () => {
       try {
         if (selection.kind === 'document') {
           const loaded = await api.fetchWikiDocument(selection.id)
-          const record = loaded.document.record
-          const existing = recentRef.current.find(item => item.id === record.id)
-          const context = openContextRef.current
-          const entry: RecentDocument = {
-            id: record.id,
-            title: record.title,
-            summary: summaryOfBody(loaded.document.body),
-            tags: record.tags ?? [],
-            opened_at: new Date().toISOString(),
-            scroll_top: existing === undefined ? 0 : existing.scroll_top,
-            scope_tags: context.tags,
-            layer: context.layer,
-          }
-          const nextRecent = recordRecentDocument(recentRef.current, entry)
-          recentRef.current = nextRecent
-          setRecentDocs(nextRecent)
-          saveRecentDocuments(nextRecent)
-          setDetail(loaded)
-          setProposalView(null)
-          setProposalBases({})
+          whenCurrent(selectionSeqRef, seq, () => {
+            const record = loaded.document.record
+            if (isNewSelection) {
+              const existing = recentRef.current.find(item => item.id === record.id)
+              const context = openContextRef.current
+              const entry: RecentDocument = {
+                id: record.id,
+                title: record.title,
+                summary: summaryOfBody(loaded.document.body),
+                tags: record.tags ?? [],
+                opened_at: new Date().toISOString(),
+                scroll_top: existing === undefined ? 0 : existing.scroll_top,
+                scope_tags: context.tags,
+                layer: context.layer,
+              }
+              const nextRecent = recordRecentDocument(recentRef.current, entry)
+              recentRef.current = nextRecent
+              setRecentDocs(nextRecent)
+              saveRecentDocuments(nextRecent)
+            }
+            setDetail(loaded)
+            setProposalView(null)
+            setProposalBases({})
+          })
         } else {
           const proposal = await api.fetchWikiProposal(selection.id)
-          setProposalView(proposal)
-          setProposalBases(await loadProposalBases(api, proposal))
-          setDetail(null)
+          const bases = await loadProposalBases(api, proposal)
+          whenCurrent(selectionSeqRef, seq, () => {
+            setProposalView(proposal)
+            setProposalBases(bases)
+            setDetail(null)
+          })
         }
-        setFailed(null)
       } catch (cause) {
-        setFailed(describe(cause))
-        setDetail(null)
-        setProposalView(null)
-        setProposalBases({})
+        whenCurrent(selectionSeqRef, seq, () => {
+          reportError('selection', cause)
+          setDetail(null)
+          setProposalView(null)
+          setProposalBases({})
+        })
       } finally {
-        setReaderLoading(false)
+        whenCurrent(selectionSeqRef, seq, () => { setReaderLoading(false) })
       }
     })()
-  }, [api, selection, reloadToken])
+  }, [api, selection, reloadToken, clearError, reportError])
 
   useEffect(() => {
     if (selection === null || selection.kind !== 'document' || detail === null) return
@@ -1826,11 +1987,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
   }, [selection])
 
   const resetSearch = useCallback((): void => {
+    searchSeqRef.current += 1
     setQuery('')
     setSubmitted('')
     setFound(null)
     setCandidatesOpen(false)
-  }, [])
+    setSearching(false)
+    clearError('search')
+  }, [clearError])
 
   const toggleTag = useCallback((id: string): void => {
     setSelectedTags(previous => previous.includes(id)
@@ -1845,17 +2009,21 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
   }, [resetSearch])
 
   const executeSearch = useCallback(async (text: string, all: boolean): Promise<void> => {
+    const seq = ++searchSeqRef.current
     const trimmed = text.trim()
     if (trimmed === '') {
       setSubmitted('')
+      setSearching(false)
       setFound(null)
       setCandidatesOpen(false)
+      clearError('search')
       return
     }
     setSubmitted(trimmed)
     setSearching(true)
     setFound(null)
     setCandidatesOpen(false)
+    clearError('search')
     try {
       const spec = LAYER_SCOPES.available
       const scope: WikiSearchOptions = {
@@ -1864,14 +2032,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
         limit: SEARCH_LIMIT,
         ...(all || selectedTags.length === 0 ? {} : { tags: selectedTags }),
       }
-      setFound(await api.fetchWikiSearch(trimmed, scope))
-      setFailed(null)
+      const result = await api.fetchWikiSearch(trimmed, scope)
+      whenCurrent(searchSeqRef, seq, () => { setFound(result) })
     } catch (cause) {
-      setFailed(describe(cause))
+      whenCurrent(searchSeqRef, seq, () => { reportError('search', cause) })
     } finally {
-      setSearching(false)
+      whenCurrent(searchSeqRef, seq, () => { setSearching(false) })
     }
-  }, [api, selectedTags])
+  }, [api, selectedTags, clearError, reportError])
 
   const toggleSearchScope = useCallback((): void => {
     const next = !searchAll
@@ -1946,7 +2114,6 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
 
   const handleMigrationDecided = useCallback((text: string): void => {
     setNotice({ kind: 'ok', text })
-    setFailed(null)
     reload()
   }, [reload])
 
@@ -1963,15 +2130,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
     try {
       const created = await api.createWikiTagMerge(keepId, mergeId)
       setNotice({ kind: 'ok', text: `${t.wikiTagCenterProposalCreated} ${created.batch.id}` })
-      setFailed(null)
       openProposal(created.batch.id)
       reload()
     } catch (cause) {
-      setFailed(describe(cause))
+      reportError('action', cause)
     } finally {
       setActionBusy(false)
     }
-  }, [api, openProposal, reload, t])
+  }, [api, openProposal, reload, t, reportError])
 
   const createUpdateProposal = useCallback(async (
     tagId: string,
@@ -1982,15 +2148,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
     try {
       const created = await api.createWikiTagUpdate(tagId, label, aliases)
       setNotice({ kind: 'ok', text: `${t.wikiTagCenterUpdateCreated} ${created.batch.id}` })
-      setFailed(null)
       openProposal(created.batch.id)
       reload()
     } catch (cause) {
-      setFailed(describe(cause))
+      reportError('action', cause)
     } finally {
       setActionBusy(false)
     }
-  }, [api, openProposal, reload, t])
+  }, [api, openProposal, reload, t, reportError])
 
   const createUnmergeProposal = useCallback(async (mergeId: string): Promise<void> => {
     setActionBusy(true)
@@ -2003,15 +2168,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
         kind: 'ok',
         text: `${t.wikiTagCenterUnmergeCreated} ${result.proposal.batch.id}${skipped}`,
       })
-      setFailed(null)
       openProposal(result.proposal.batch.id)
       reload()
     } catch (cause) {
-      setFailed(describe(cause))
+      reportError('action', cause)
     } finally {
       setActionBusy(false)
     }
-  }, [api, openProposal, reload, t])
+  }, [api, openProposal, reload, t, reportError])
 
   const confirmProposal = useCallback(async (
     id: string,
@@ -2031,14 +2195,13 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
         text: `${t.wikiProposalConfirmed} ${result.batch_id} · ${String(result.documents.length)} ${t.wikiCommittedDocs}`,
       })
       goHome()
-      setFailed(null)
       reload()
     } catch (cause) {
-      setFailed(describe(cause))
+      reportError('action', cause)
     } finally {
       setActionBusy(false)
     }
-  }, [api, goHome, reload, t])
+  }, [api, goHome, reload, t, reportError])
 
   const rejectProposal = useCallback(async (id: string, decisions: readonly BatchDecision[]): Promise<void> => {
     setActionBusy(true)
@@ -2046,14 +2209,13 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
       const result = await api.rejectWikiProposal(id, decisions)
       setNotice({ kind: 'warn', text: `${t.wikiProposalRejected} ${result.id}` })
       goHome()
-      setFailed(null)
       reload()
     } catch (cause) {
-      setFailed(describe(cause))
+      reportError('action', cause)
     } finally {
       setActionBusy(false)
     }
-  }, [api, goHome, reload, t])
+  }, [api, goHome, reload, t, reportError])
 
   return (
     <div className="iw-root">
@@ -2072,13 +2234,13 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
         </button>
       </header>
       {failed === null ? null : (
-        <div className="iw-error">
+        <div className="iw-error" role="alert">
           <span className="iw-error-text">{t.failed}：{failed}</span>
           <button type="button" className="iw-btn" onClick={reload}>{t.retry}</button>
         </div>
       )}
       {notice === null ? null : (
-        <div className="iw-head iw-banner">
+        <div className="iw-head iw-banner" role="status">
           <span className={notice.kind === 'ok' ? 'iw-chip iw-chip-ok' : 'iw-chip iw-chip-warn'}>{notice.text}</span>
           <span className="iw-spacer" />
           <button type="button" className="iw-btn iw-btn-quiet" onClick={() => { setNotice(null) }}>
@@ -2255,14 +2417,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
                 {found !== null && found.hits.length === 0
                   ? <div className="iw-empty">{t.wikiSearchNoHits}</div>
                   : null}
-                {(found === null ? [] : found.hits).map(hit => (
+                {found === null ? null : found.hits.map(hit => (
                   <WikiHitRow
                     key={hit.id}
                     hit={hit}
                     tags={tags}
                     t={t}
                     selected={selection?.kind === 'document' && selection.id === hit.id}
-                    onOpen={openDocument}
+                    onOpen={(id) => { openDocument(id, { tags: found.scope.tags, layer: 'available' }) }}
                   />
                 ))}
                 {found === null || found.candidate_count === 0 ? null : (
@@ -2282,7 +2444,7 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
                         tags={tags}
                         t={t}
                         selected={selection?.kind === 'document' && selection.id === hit.id}
-                        onOpen={openDocument}
+                        onOpen={(id) => { openDocument(id, { tags: found.scope.tags, layer: layerForRow(hit) }) }}
                       />
                     )) : null}
                   </div>
@@ -2294,6 +2456,7 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
         <main
           className="iw-read"
           ref={readRef}
+          aria-busy={readerLoading}
           onScroll={(event) => { handleReadScroll(event.currentTarget.scrollTop) }}
         >
           {selection === null ? (
@@ -2366,13 +2529,13 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
               <div className="iw-hint">{t.wikiMissing}</div>
             ) : (
               <ProposalReader
-                key={selection.id}
+                key={proposalView.batch.id}
                 proposal={proposalView}
                 bases={proposalBases}
                 t={t}
                 busy={actionBusy}
-                onConfirm={(decisions, documents) => { void confirmProposal(selection.id, decisions, documents) }}
-                onReject={(decisions) => { void rejectProposal(selection.id, decisions) }}
+                onConfirm={(decisions, documents) => { void confirmProposal(proposalView.batch.id, decisions, documents) }}
+                onReject={(decisions) => { void rejectProposal(proposalView.batch.id, decisions) }}
               />
             )
           ) : detail === null ? (

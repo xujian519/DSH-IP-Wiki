@@ -992,7 +992,7 @@ describe('legacy migration payloads', () => {
     })
     expect(parseLegacyMigrationEntryDetail({
       source_batch: 'mig_min',
-      entry: { content_sha256: hash, review_state: 'pending' },
+      entry: { content_sha256: hash, originals: [{ database: 'd', id: 'i', file_link: null, usage: {} }], review_state: 'pending' },
       decision: null,
     })).toEqual({
       source_batch: 'mig_min',
@@ -1000,7 +1000,14 @@ describe('legacy migration payloads', () => {
         content_sha256: hash,
         title: '',
         tags: [],
-        originals: [],
+        originals: [{
+          ...parsedMinimalOriginal,
+          database: 'd',
+          id: 'i',
+          content_md: '',
+          file_link: null,
+          usage: { hit_count: 0, cited_count: 0, last_hit_at: null, last_cited_at: null },
+        }],
         flags: [],
         hit_count: 0,
         cited_count: 0,
@@ -1012,6 +1019,11 @@ describe('legacy migration payloads', () => {
       proposal_pending: false,
       reopenable: false,
     })
+    expect(() => parseLegacyMigrationEntryDetail({
+      source_batch: 'mig_min',
+      entry: { content_sha256: hash, originals: [], review_state: 'pending' },
+      decision: null,
+    })).toThrow(/legacy migration entry originals must not be empty/u)
     expect(parseLegacyMigrationReopenResult({ content_sha256: hash })).toEqual({
       content_sha256: hash,
       reopened_at: '',
@@ -1076,7 +1088,7 @@ describe('legacy migration payloads', () => {
     })).toThrow(/legacy original\[0\] database is missing/u)
     expect(() => parseLegacyMigrationEntryDetail({
       source_batch: 'mig_x',
-      entry: { content_sha256: hash, review_state: 'pending' },
+      entry: { content_sha256: hash, review_state: 'pending', originals: [{ database: 'd', id: 'i', file_link: null, usage: {} }] },
       decision: { content_sha256: hash, destination: 'bogus' },
     })).toThrow(/legacy migration entry decision destination carries no known value: bogus/u)
     expect(() => parseLegacyMigrationDecisionResult('nope')).toThrow(/legacy migration decision result is not an object/u)

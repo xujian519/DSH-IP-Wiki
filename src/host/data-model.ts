@@ -264,13 +264,23 @@ function addIssue(issues: DataModelIssue[], code: DataModelIssueCode, recordId: 
   issues.push({ code, recordId, path, message })
 }
 
+/** What a read path may tolerate while still reporting cross-record issues. */
+export interface ModelSnapshotValidationOptions {
+  /** Source IDs whose Raw manifest is unreadable; reads degrade their records to needs_review. */
+  readonly missingSources?: ReadonlySet<string>
+}
+
 /**
  * Validate all cross-record invariants in one already shape-valid snapshot.
  *
  * @param snapshot - raw sources, source summaries, knowledge pages and the tag catalog.
+ * @param options - optional read-path tolerances for unreadable source manifests.
  * @returns deterministic issues in input traversal order; an empty array means valid.
  */
-export function validateModelSnapshot(snapshot: ModelSnapshot): DataModelIssue[] {
+export function validateModelSnapshot(
+  snapshot: ModelSnapshot,
+  options: ModelSnapshotValidationOptions = {},
+): DataModelIssue[] {
   const issues: DataModelIssue[] = []
   const tagById = new Map<string, TagRecord>()
   const activeLabels = new Map<string, string>()
@@ -325,7 +335,7 @@ export function validateModelSnapshot(snapshot: ModelSnapshot): DataModelIssue[]
 
   const activeSummaryBySource = new Map<string, string>()
   for (const [index, summary] of snapshot.sourceSummaries.entries()) {
-    if (!sourceById.has(summary.source_id)) {
+    if (!sourceById.has(summary.source_id) && !options.missingSources?.has(summary.source_id)) {
       addIssue(issues, 'unknown-source', summary.id, 'source_id', `来源摘要指向不存在的来源：${summary.source_id}`)
     }
     if (summary.status === 'available') {
@@ -356,7 +366,9 @@ export function validateModelSnapshot(snapshot: ModelSnapshot): DataModelIssue[]
       }
       const source = sourceById.get(evidence.source_id)
       if (source === undefined) {
-        addIssue(issues, 'unknown-source', record.id, `evidence[${index}].source_id`, `证据指向不存在的来源：${evidence.source_id}`)
+        if (!options.missingSources?.has(evidence.source_id)) {
+          addIssue(issues, 'unknown-source', record.id, `evidence[${index}].source_id`, `证据指向不存在的来源：${evidence.source_id}`)
+        }
       } else {
         if (expectedSourceId !== undefined && evidence.source_id !== expectedSourceId) {
           addIssue(issues, 'summary-evidence-source-mismatch', record.id, `evidence[${index}].source_id`, '来源摘要的证据必须属于它所摘要的来源')

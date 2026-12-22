@@ -3,7 +3,7 @@
  * under `.dsh-ip-wiki/proposals/` without touching Wiki until a person confirms.
  */
 import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -248,7 +248,7 @@ describe('pending Wiki proposals', () => {
     expect((await failedIssues(createWikiProposal(root, { batch: decided, documents }))).map(item => item.code))
       .toContain('proposal-decisions-present')
 
-    const staleSchema = { ...valid, schema_snapshot: 'schema-v0' }
+    const staleSchema = { ...valid, schema_snapshot: `sha256:${'0'.repeat(64)}` }
     expect((await failedIssues(createWikiProposal(root, { batch: staleSchema, documents }))).map(item => item.code))
       .toContain('schema-snapshot-mismatch')
 
@@ -330,6 +330,61 @@ describe('pending Wiki proposals', () => {
     await writeFile(docPath, 'tampered')
     expect(await failedIssues(readWikiProposal(root, 'bt_01JTEST')))
       .toContainEqual(expect.objectContaining({ code: 'proposal-corrupt' }))
+  })
+})
+
+describe('proposal ordering, cleanup and pending-commit recovery', () => {
+  it('orders proposals by instant rather than raw offset text and breaks ties by id', async () => {
+    const { root, page: existing } = await setupWiki()
+    const text = changedPageText(existing, '排序')
+    for (const [id, changedId, createdAt] of [
+      ['bt_OLD', 'chg_OLD', '2026-12-22T10:00:00+08:00'],
+      ['bt_NEW', 'chg_NEW', '2026-12-22T05:00:00Z'],
+      ['bt_B', 'chg_B', '2026-12-22T06:00:00Z'],
+      ['bt_A', 'chg_A', '2026-12-22T06:00:00Z'],
+    ] as const) {
+      await createWikiProposal(root, {
+        batch: pendingBatch([{ ...updateChange(existing, text), id: changedId }], id, createdAt),
+        documents: [{ target_id: existing.record.id, content: text }],
+      })
+    }
+    const proposals = await listWikiProposals(root)
+    expect(proposals.map(item => item.batch.id)).toEqual(['bt_OLD', 'bt_NEW', 'bt_A', 'bt_B'])
+  })
+
+  it('recovers an unfinished transaction before creating a proposal', async () => {
+    const { root, page: existing } = await setupWiki()
+    await write(root, '.dsh-ip-wiki/transactions/bt_ORPHAN/staged/old.md', 'stale')
+    const text = changedPageText(existing, '恢复后提案')
+    await createWikiProposal(root, {
+      batch: pendingBatch([{ ...updateChange(existing, text), id: 'chg_RECOVER' }], 'bt_RECOVER'),
+      documents: [{ target_id: existing.record.id, content: text }],
+    })
+    expect(await readdir(join(root, '.dsh-ip-wiki/transactions'))).not.toContain('bt_ORPHAN')
+  })
+
+  it('reports success and hides the proposal when cleanup fails after commit', async () => {
+    if (process.getuid?.() === 0) return
+    const { root, page: existing } = await setupWiki()
+    const text = changedPageText(existing, '清理失败')
+    await createWikiProposal(root, {
+      batch: pendingBatch([updateChange(existing, text)], 'bt_CLEANUP'),
+      documents: [{ target_id: existing.record.id, content: text }],
+    })
+    const proposalDir = join(root, '.dsh-ip-wiki/proposals/bt_CLEANUP')
+    await chmod(proposalDir, 0o555)
+    try {
+      const result = await confirmWikiProposal(root, 'bt_CLEANUP', {
+        confirmed_at: '2026-12-22T16:50:00+08:00',
+        decisions: [{ change_id: 'chg_UPDATE', decision: 'accepted', decided_at: '2026-12-22T16:50:00+08:00' }],
+      })
+      expect(result.batch_id).toBe('bt_CLEANUP')
+      expect(await readWikiProposal(root, 'bt_CLEANUP')).toBeUndefined()
+      expect(await listWikiProposals(root)).toEqual([])
+      expect((await readWikiSnapshot(root)).knowledgePages.find(item => item.id === existing.record.id)?.title).toBe('清理失败')
+    } finally {
+      await chmod(proposalDir, 0o755)
+    }
   })
 })
 

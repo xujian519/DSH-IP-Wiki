@@ -199,8 +199,17 @@ function relationView(
   }
 }
 
-function detail(record: KnowledgePageRecord | SourceSummaryRecord, body: string, outgoing: readonly WikiRelationView[] = [], incoming: readonly WikiRelationView[] = []): WikiDocumentDetail {
-  return { document: { record, body }, relations: { outgoing, incoming } }
+function detail(
+  record: KnowledgePageRecord | SourceSummaryRecord,
+  body: string,
+  outgoing: readonly WikiRelationView[] = [],
+  incoming: readonly WikiRelationView[] = [],
+  sha256?: string,
+): WikiDocumentDetail {
+  return {
+    document: { record, body, ...(sha256 === undefined ? {} : { sha256 }) },
+    relations: { outgoing, incoming },
+  }
 }
 
 const KP_A = page({
@@ -1159,9 +1168,14 @@ describe('the v1 knowledge panel', () => {
     await view.click(buttonWithText(view, '知识库'))
     expect(view.text()).toContain('创造性判断的三步法')
     expect(view.text()).toContain('答复策略')
-    expect(view.text()).not.toContain('卡片树')
+    const roots = view.all('.iw-root')
+    expect(roots).toHaveLength(2)
+    expect(defined(roots[0]).parentElement?.style.display).toBe('none')
+    expect(defined(roots[1]).parentElement?.style.display).toBe('contents')
     await view.click(buttonWithText(view, '卡片库'))
     expect(view.text()).toContain('卡片树')
+    expect(defined(roots[0]).parentElement?.style.display).toBe('contents')
+    expect(defined(roots[1]).parentElement?.style.display).toBe('none')
     await view.unmount()
   })
 
@@ -2700,5 +2714,146 @@ describe('the v1 knowledge panel', () => {
     expect((buttonWithText(pendingDecide.view, '确认去向') as HTMLButtonElement).disabled).toBe(true)
     expect((buttonWithText(pendingDecide.view, '仅保留为历史资料') as HTMLButtonElement).disabled).toBe(true)
     await pendingDecide.view.unmount()
+  })
+
+  it('opens search candidates into their own list layers', async () => {
+    const { view, api } = await mountWiki()
+    const candidates: WikiSearchHit[] = [
+      { ...row({ id: 'kp_D', title: '草稿页', status: 'draft' }), matched: ['body'], snippet: '' },
+      { ...row({ id: 'kp_R', title: '待复核页', status: 'needs_review' }), matched: ['body'], snippet: '' },
+      { ...row({ id: 'ss_A', record_type: 'source_summary', title: '来源摘要甲' }), matched: ['body'], snippet: '' },
+      { ...row({ id: 'kp_A', title: '可用页' }), matched: ['body'], snippet: '' },
+    ]
+    api.fetchWikiSearch = async () => ({
+      query: 'x',
+      scope: { tags: ['tg_creative'], statuses: ['available'], kinds: ['knowledge_page'] },
+      hits: [],
+      candidates,
+      candidate_count: candidates.length,
+    })
+    await view.type(view.input('input[type="search"]'), 'x')
+    await view.click(buttonWithText(view, '检索'))
+    expect(view.text()).toContain('范围外匹配（4）')
+    await view.click(buttonWithText(view, '范围外匹配（4）'))
+    for (const title of ['草稿页', '待复核页', '来源摘要甲', '可用页']) {
+      const button = view.all('.iw-hit-open').find(item => item.textContent?.includes(title))
+      await view.click(defined(button))
+      await view.flush()
+    }
+    const layers = storedRecent().map(item => item.layer)
+    expect(layers).toContain('draft')
+    expect(layers).toContain('needs_review')
+    expect(layers).toContain('sources')
+    expect(layers).toContain('available')
+    await view.unmount()
+  })
+
+  it('renders an empty migration original list without crashing', async () => {
+    const entry = defined(MIGRATION_DETAILS[MIGRATION_A])
+    const emptyDetail = {
+      ...entry,
+      entry: { ...entry.entry, originals: [] },
+    }
+    const { view } = await mountWiki({
+      migration: MIGRATION_REVIEW,
+      migrationDetails: {
+        [MIGRATION_A]: emptyDetail,
+      },
+    })
+    await view.click(rowButton(view, '迁入复核'))
+    await view.click(rowButton(view, '答复中先回应技术问题'))
+    await view.flush()
+    expect(view.one('.iw-wiki-migration-body').textContent).toBe('')
+    await view.unmount()
+  })
+
+  it('flags stale proposals and shows metadata changes, including missing or malformed frontmatter', async () => {
+    const staleProposal: WikiProposal = {
+      batch: {
+        schema_version: 1,
+        id: 'bt_meta',
+        status: 'pending',
+        kind: 'manual',
+        confidentiality: 'public',
+        created_at: NOW,
+        changes: [
+          change({ id: 'chg_meta', action: 'update', target_id: 'kp_A', risk: 'key', before_sha256: 'sha256:old' }),
+          change({ id: 'chg_match', action: 'update', target_id: 'ss_A', risk: 'low', before_sha256: 'sha256:match' }),
+          change({ id: 'chg_array', action: 'update', target_id: 'kp_B', risk: 'key' }),
+          change({ id: 'chg_nofm', action: 'update', target_id: 'kp_D', risk: 'key' }),
+          change({ id: 'chg_bad', action: 'update', target_id: 'kp_R', risk: 'key' }),
+        ],
+      },
+      documents: [
+        {
+          target_id: 'kp_A',
+          content: '---\nid: kp_A\ntitle: 新标题\naliases: []\ntags:\n  - tg_new\nscope:\n  jurisdictions: []\n  procedures: []\n  effective_to: null\n---\n正文 A 更新。\n',
+        },
+        { target_id: 'ss_A', content: '---\nid: ss_A\n---\n正文摘要。\n' },
+        { target_id: 'kp_B', content: '---\n- a\n- b\n---\n正文 B。\n' },
+        { target_id: 'kp_D', content: '没有前置元数据。\n' },
+        { target_id: 'kp_R', content: '---\n[unclosed\n---\n正文 R。\n' },
+      ],
+    }
+    const documents: Readonly<Record<string, WikiDocumentDetail>> = {
+      ...DOCS,
+      kp_A: detail(KP_A, '# 创造性判断的三步法\n\n当前正文。', [], [], 'sha256:new'),
+      ss_A: detail(SS_A, '来源摘要正文。', [], [], 'sha256:match'),
+    }
+    const { view } = await mountWiki({ proposals: [staleProposal], documents })
+    await view.click(rowButton(view, 'bt_meta'))
+    await view.flush()
+    expect(view.text()).toContain('元信息差异')
+    expect(view.text()).toContain('变更字段')
+    expect(view.text()).toContain('title')
+    expect(view.text()).toContain('提案生成后目标页已变化')
+    expect((buttonWithText(view, '确认写入') as HTMLButtonElement).disabled).toBe(true)
+    expect(view.text()).toContain('正文 A 更新。')
+    expect(view.text()).toContain('正文 B。')
+    expect(view.text()).toContain('没有前置元数据。')
+    expect(view.text()).toContain('正文 R。')
+    await view.unmount()
+  })
+
+  it('ignores stale loader responses, clears errors after success and preserves recent timestamps on refresh', async () => {
+    const { view, api } = await mountWiki()
+    await view.click(rowButton(view, '创造性判断的三步法'))
+    await view.flush()
+    const opened = storedRecent()[0]
+    expect(opened?.id).toBe('kp_A')
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    const pendingTags: Array<(value: readonly WikiTagSummary[]) => void> = []
+    api.fetchWikiTags = () => new Promise<WikiTagSummary[]>((resolve) => {
+      pendingTags.push(value => { resolve([...value]) })
+    })
+    await view.click(buttonWithText(view, '刷新'))
+    await view.flush()
+    await view.click(buttonWithText(view, '刷新'))
+    await view.flush()
+    expect(pendingTags).toHaveLength(2)
+    pendingTags[0]?.([{ ...defined(TAGS[0]), label: '旧响应标签' }])
+    await view.flush()
+    expect(view.text()).not.toContain('旧响应标签')
+    pendingTags[1]?.(TAGS)
+    await view.flush()
+    expect(view.text()).toContain('创造性')
+    expect(storedRecent()[0]?.opened_at).toBe(opened?.opened_at)
+
+    api.fetchWikiSearch = async () => { throw new Error('检索坏了') }
+    await view.type(view.input('input[type="search"]'), '坏')
+    await view.click(buttonWithText(view, '检索'))
+    expect(view.text()).toContain('检索坏了')
+    api.fetchWikiSearch = async () => ({
+      query: '好',
+      scope: { tags: [], statuses: ['available'], kinds: ['knowledge_page'] },
+      hits: [],
+      candidates: [],
+      candidate_count: 0,
+    })
+    await view.type(view.input('input[type="search"]'), '好')
+    await view.click(buttonWithText(view, '检索'))
+    expect(view.text()).not.toContain('检索坏了')
+    await view.unmount()
   })
 })

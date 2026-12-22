@@ -26,6 +26,7 @@ import {
   type Confidentiality,
   type KnowledgePageRecord,
   type ModelSnapshot,
+  type RelationRecord,
   type SourceManifestRecord,
   type SourceSummaryRecord,
   type TagCatalogRecord,
@@ -40,7 +41,7 @@ import {
   validateRecord,
   type DurableRecordDefinition,
 } from './record-runtime'
-import { findUnverifiedEvidence } from './traceability'
+import { createTraceabilityCache, findUnverifiedEvidence } from './traceability'
 
 const BATCHES_DIR = '.dsh-ip-wiki/batches'
 const VERSIONS_DIR = '.dsh-ip-wiki/versions'
@@ -166,6 +167,8 @@ export interface BatchCommitResult {
 export interface StoredWikiDocument {
   readonly record: KnowledgePageRecord | SourceSummaryRecord
   readonly body: string
+  /** SHA-256 of the exact Markdown file bytes, matching batch change hashes. */
+  readonly sha256?: string
 }
 
 export interface WikiDocumentSnapshot {
@@ -182,6 +185,8 @@ interface LoadedWiki {
     readonly record: KnowledgePageRecord | SourceSummaryRecord
   }>
   readonly tagsBytes: Buffer | undefined
+  /** Source directories whose manifest is unreadable; reads derive needs_review for their records. */
+  readonly brokenSources: ReadonlySet<string>
 }
 
 interface PlannedChangeBase {
@@ -244,15 +249,18 @@ function parseJournal(text: string, transactionPath: string): CommitJournal {
   const parsed = raw as Partial<CommitJournal>
   const commit = parsed.commit
   const operations = parsed.operations
+  const commitRecord = typeof commit === 'object' && commit !== null && !Array.isArray(commit)
+    ? commit as Record<string, unknown>
+    : undefined
   if (
     parsed.schema_version !== 1
     || parsed.status !== 'applying'
     || typeof parsed.batch_id !== 'string'
     || !Array.isArray(operations)
-    || commit === undefined
-    || typeof commit.relative_path !== 'string'
-    || typeof commit.after_sha256 !== 'string'
-    || typeof commit.staged_path !== 'string'
+    || commitRecord === undefined
+    || typeof commitRecord['relative_path'] !== 'string'
+    || typeof commitRecord['after_sha256'] !== 'string'
+    || typeof commitRecord['staged_path'] !== 'string'
     || !operations.every(operation => (
       typeof operation === 'object'
       && operation !== null
@@ -318,6 +326,15 @@ function fromRecordError(error: unknown, file?: string): WikiStoreValidationErro
   return new WikiStoreValidationError(issues)
 }
 
+function fromDocumentError(error: unknown, targetId: string): WikiStoreValidationError {
+  const converted = fromRecordError(error, `documents/${targetId}`)
+  return new WikiStoreValidationError(converted.issues.map(item => ({
+    ...item,
+    recordId: targetId,
+    message: `${targetId}：${item.message}`,
+  })))
+}
+
 function validateWithSchema(definition: DurableRecordDefinition, value: unknown): void {
   try {
     validateRecord(definition, value)
@@ -378,11 +395,28 @@ async function yamlRecord(root: string, relativePath: string, definition: Durabl
   }
 }
 
-async function loadWiki(root: string): Promise<LoadedWiki> {
+async function loadRecoveredWiki(
+  root: string,
+  options: { readonly tolerateBrokenSources?: boolean } = {},
+): Promise<LoadedWiki> {
+  await recoverUnlocked(root)
+  return loadWiki(root, options)
+}
+
+async function loadWiki(root: string, options: { readonly tolerateBrokenSources?: boolean } = {}): Promise<LoadedWiki> {
   const sourceManifests: SourceManifestRecord[] = []
+  const brokenSources = new Set<string>()
   for (const entry of await directoryEntries(root, 'Raw/sources')) {
     if (!entry.isDirectory()) continue
     const relativePath = `Raw/sources/${entry.name}/source.yaml`
+    if (options.tolerateBrokenSources === true) {
+      try {
+        sourceManifests.push(await yamlRecord(root, relativePath, 'sourceManifest') as SourceManifestRecord)
+      } catch {
+        brokenSources.add(entry.name)
+      }
+      continue
+    }
     sourceManifests.push(await yamlRecord(root, relativePath, 'sourceManifest') as SourceManifestRecord)
   }
 
@@ -427,11 +461,11 @@ async function loadWiki(root: string): Promise<LoadedWiki> {
   }
 
   const snapshot: ModelSnapshot = { sourceManifests, sourceSummaries, knowledgePages, tagCatalog }
-  const crossIssues = validateModelSnapshot(snapshot)
+  const crossIssues = validateModelSnapshot(snapshot, { missingSources: brokenSources })
   if (crossIssues.length > 0) {
     fail(crossIssues.map(item => issue(item.code, item.path, item.message, item.recordId)))
   }
-  return { snapshot, files, tagsBytes }
+  return { snapshot, files, tagsBytes, brokenSources }
 }
 
 async function recoverUnlocked(root: string): Promise<number> {
@@ -537,15 +571,27 @@ export async function recoverPendingBatchCommits(root: string): Promise<number> 
   return exclusive(() => recoverUnlocked(root))
 }
 
+function scopeNeedsReview(record: KnowledgePageRecord | SourceSummaryRecord): boolean {
+  const scope = record.scope
+  if (scope === undefined) return false
+  if ((scope.uncertainty ?? '').trim() !== '') return true
+  const effectiveTo = scope.effective_to
+  if (effectiveTo === undefined || effectiveTo === null) return false
+  return Date.parse(`${effectiveTo}T23:59:59.999Z`) < Date.now()
+}
+
 async function deriveReadSnapshot(root: string, snapshot: ModelSnapshot): Promise<{
   readonly snapshot: ModelSnapshot
   readonly degraded: ReadonlySet<string>
 }> {
   const manifests = new Map(snapshot.sourceManifests.map(source => [source.id, source]))
   const degraded = new Set<string>()
+  const cache = createTraceabilityCache()
   for (const record of [...snapshot.knowledgePages, ...snapshot.sourceSummaries]) {
     if (record.status !== 'available') continue
-    if ((await findUnverifiedEvidence(root, manifests, record)).length > 0) degraded.add(record.id)
+    if (scopeNeedsReview(record) || (await findUnverifiedEvidence(root, manifests, record, cache)).length > 0) {
+      degraded.add(record.id)
+    }
   }
   if (degraded.size === 0) return { snapshot, degraded }
   return {
@@ -563,14 +609,14 @@ async function deriveReadSnapshot(root: string, snapshot: ModelSnapshot): Promis
 }
 
 async function readWikiStateUnlocked(root: string): Promise<WikiDocumentSnapshot> {
-  await recoverUnlocked(root)
-  const loaded = await loadWiki(root)
+  const loaded = await loadRecoveredWiki(root, { tolerateBrokenSources: true })
   const derived = await deriveReadSnapshot(root, loaded.snapshot)
   const documents = [...loaded.files.values()].map(file => ({
     record: derived.degraded.has(file.record.id)
       ? { ...file.record, status: 'needs_review' as const }
       : file.record,
     body: file.body,
+    sha256: fileSha256(file.bytes),
   }))
   return { snapshot: derived.snapshot, documents }
 }
@@ -589,28 +635,72 @@ export async function readWikiDocuments(root: string): Promise<WikiDocumentSnaps
   return exclusive(() => readWikiStateUnlocked(root))
 }
 
-function coreFields(record: KnowledgePageRecord | SourceSummaryRecord): string {
-  const fields = record as unknown as Record<string, unknown>
-  return JSON.stringify([
-    fields['schema_version'],
-    record.id,
-    record.record_type,
-    record.status,
-    record.confidentiality,
-    fields['scope'],
-    fields['source_id'],
-    record.evidence,
-  ])
+/**
+ * Read one stored page or summary together with its exact file bytes.
+ * Proposal builders use this so their `before` hash and `after` snapshot come
+ * from the same read.
+ */
+export async function readStoredWikiFile(root: string, targetId: string): Promise<{
+  readonly bytes: Buffer
+  readonly record: KnowledgePageRecord | SourceSummaryRecord
+  readonly body: string
+} | undefined> {
+  return exclusive(async () => {
+    const loaded = await loadRecoveredWiki(root)
+    const file = loaded.files.get(targetId)
+    return file === undefined ? undefined : { bytes: file.bytes, record: file.record, body: file.body }
+  })
 }
 
-function fieldJson(record: KnowledgePageRecord | SourceSummaryRecord, key: string): string | undefined {
-  return JSON.stringify((record as unknown as Record<string, unknown>)[key])
+function sortedStrings(values: readonly string[]): readonly string[] {
+  return [...values].sort((left, right) => left.localeCompare(right))
+}
+
+function normalizedRelations(
+  relations: readonly RelationRecord[] | undefined,
+): readonly RelationRecord[] {
+  return [...relations ?? []].sort((left, right) => left.id.localeCompare(right.id))
+}
+
+function canonicalValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalValue)
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== null)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => [key, canonicalValue(item)])
+  }
+  return value
+}
+
+function normalizedScope(scope: Record<string, unknown> | undefined): unknown {
+  if (scope === undefined) return undefined
+  return {
+    ...scope,
+    jurisdictions: sortedStrings(scope['jurisdictions'] as readonly string[]),
+    procedures: sortedStrings(scope['procedures'] as readonly string[]),
+  }
+}
+
+function coreFields(record: KnowledgePageRecord | SourceSummaryRecord): string {
+  const fields = record as unknown as Record<string, unknown>
+  return JSON.stringify(canonicalValue({
+    schema_version: fields['schema_version'],
+    id: record.id,
+    record_type: record.record_type,
+    status: record.status,
+    confidentiality: record.confidentiality,
+    scope: normalizedScope(fields['scope'] as Record<string, unknown> | undefined),
+    source_id: fields['source_id'],
+    evidence: [...record.evidence].sort((left, right) => left.id.localeCompare(right.id)),
+    migration: fields['migration'],
+  }))
 }
 
 function keyFields(record: KnowledgePageRecord | SourceSummaryRecord): string {
   return JSON.stringify([
     coreFields(record),
-    (record.relations ?? []).filter(relation => relation.type !== 'related'),
+    canonicalValue(normalizedRelations(record.relations).filter(relation => relation.type !== 'related')),
   ])
 }
 
@@ -622,9 +712,10 @@ function actionMismatch(
   afterBody: string,
 ): string | undefined {
   const titleChanged = before.title !== after.title
-  const aliasesChanged = fieldJson(before, 'aliases') !== fieldJson(after, 'aliases')
-  const tagsChanged = fieldJson(before, 'tags') !== fieldJson(after, 'tags')
-  const relationsChanged = fieldJson(before, 'relations') !== fieldJson(after, 'relations')
+  const aliasesChanged = JSON.stringify(sortedStrings(before.aliases ?? [])) !== JSON.stringify(sortedStrings(after.aliases ?? []))
+  const tagsChanged = JSON.stringify(sortedStrings(before.tags ?? [])) !== JSON.stringify(sortedStrings(after.tags ?? []))
+  const relationsChanged = JSON.stringify(canonicalValue(normalizedRelations(before.relations)))
+    !== JSON.stringify(canonicalValue(normalizedRelations(after.relations)))
   const bodyChanged = beforeBody !== afterBody
   const coreChanged = coreFields(before) !== coreFields(after)
   switch (action) {
@@ -655,7 +746,10 @@ function definitionFor(targetId: string): { definition: DurableRecordDefinition;
   return { definition: 'sourceSummary', collection: 'Wiki/sources' }
 }
 
-function tagCatalogChangeProblem(before: TagCatalogRecord, after: TagCatalogRecord): string | undefined {
+function tagCatalogChangeProblem(
+  before: TagCatalogRecord,
+  after: TagCatalogRecord,
+): string | undefined {
   const beforeById = new Map(before.tags.map(tag => [tag.id, tag]))
   const afterById = new Map(after.tags.map(tag => [tag.id, tag]))
   for (const [id, previous] of beforeById) {
@@ -667,6 +761,23 @@ function tagCatalogChangeProblem(before: TagCatalogRecord, after: TagCatalogReco
     if (previous.status === 'merged' && next.status === 'merged' && next.merged_into !== previous.merged_into) {
       return `已合并标签的合并目标不可直接修改，请先恢复再合并：${id}`
     }
+  }
+  return undefined
+}
+
+function revivedMergedTagProblem(
+  before: TagCatalogRecord,
+  after: TagCatalogRecord,
+  files: ReadonlyMap<string, { readonly record: KnowledgePageRecord | SourceSummaryRecord }>,
+): string | undefined {
+  for (const previous of before.tags) {
+    if (previous.status !== 'merged') continue
+    const next = after.tags.find(tag => tag.id === previous.id)
+    if (next?.status !== 'active') continue
+    const keepId = previous.merged_into
+    const stillLinked = [...files.values()].some(file =>
+      (file.record.tags ?? []).includes(keepId) || (file.record.tags ?? []).includes(previous.id))
+    if (stillLinked) return `已合并标签仍有页面指向合并目标，请用撤销合并提案恢复：${previous.id}`
   }
   return undefined
 }
@@ -803,7 +914,7 @@ async function planCommit(
         validateRecord('tagCatalog', parsed)
         catalog = parsed as TagCatalogRecord
       } catch (error) {
-        issues.push(...fromRecordError(error).issues)
+        issues.push(...fromDocumentError(error, change.target_id).issues)
         continue
       }
       if (fileSha256(content) !== change.after_sha256) {
@@ -835,6 +946,13 @@ async function planCommit(
         issues.push(issue('tag-catalog-invalid', 'tagCatalog', `${catalogProblem}：${change.id}`, change.target_id))
         continue
       }
+      const reviveProblem = batch.kind === 'rollback'
+        ? undefined
+        : revivedMergedTagProblem(loaded.snapshot.tagCatalog, catalog, loaded.files)
+      if (reviveProblem !== undefined) {
+        issues.push(issue('tag-catalog-invalid', 'tagCatalog', `${reviveProblem}：${change.id}`, change.target_id))
+        continue
+      }
       documents.push({
         kind: 'tag_catalog',
         target_id: TAG_CATALOG_TARGET,
@@ -862,7 +980,7 @@ async function planCommit(
       record = parsed.metadata as KnowledgePageRecord | SourceSummaryRecord
       body = parsed.body
     } catch (error) {
-      issues.push(...fromRecordError(error).issues)
+      issues.push(...fromDocumentError(error, change.target_id).issues)
       continue
     }
     if (record.id !== change.target_id) {
@@ -946,9 +1064,10 @@ async function planCommit(
   }
   const manifests = new Map(loaded.snapshot.sourceManifests.map(source => [source.id, source]))
   const traceabilityIssues: WikiStoreIssue[] = []
+  const traceabilityCache = createTraceabilityCache()
   for (const document of documents) {
     if (document.kind !== 'record' || document.record.status !== 'available') continue
-    for (const problem of await findUnverifiedEvidence(root, manifests, document.record)) {
+    for (const problem of await findUnverifiedEvidence(root, manifests, document.record, traceabilityCache)) {
       traceabilityIssues.push(issue(
         'evidence-unverified',
         'evidence',
@@ -1032,13 +1151,12 @@ async function stageCommit(root: string, transactionPath: string, loaded: Loaded
 /** Validate and publish one confirmed batch as a recoverable file transaction. */
 export async function commitWikiBatch(root: string, request: CommitBatchRequest): Promise<BatchCommitResult> {
   return exclusive(async () => {
-    await recoverUnlocked(root)
     validateCommittedBatchShape(request.batch)
     const batchPath = inside(root, ...BATCHES_DIR.split('/'), `${request.batch.id}.json`)
     if (await readOptional(batchPath) !== undefined) {
       fail([issue('batch-exists', 'id', `批次已提交，不能覆盖：${request.batch.id}`, request.batch.id)])
     }
-    const loaded = await loadWiki(root)
+    const loaded = await loadRecoveredWiki(root)
     const planned = await planCommit(root, loaded, request.batch, request.documents, true)
     const transactionPath = `${TRANSACTIONS_DIR}/${request.batch.id}`
     await mkdir(inside(root, ...transactionPath.split('/'), 'staged'), { recursive: true })
@@ -1116,16 +1234,21 @@ async function readCommittedBatches(root: string): Promise<ChangeBatchRecord[]> 
     const batch = parseStoredBatchRecord(bytes, relativePath)
     if (batch.status === 'committed') batches.push(batch)
   }
-  return batches.sort((left, right) => right.created_at.localeCompare(left.created_at))
+  return batches.sort((left, right) =>
+    Date.parse(right.created_at) - Date.parse(left.created_at) || right.id.localeCompare(left.id))
 }
 
 async function readCatalogVersion(root: string, sha256: string): Promise<TagCatalogRecord | undefined> {
   const relativePath = versionRelativePath(TAG_CATALOG_TARGET, sha256)
   const bytes = await readOptional(inside(root, ...relativePath.split('/')))
   if (bytes === undefined || fileSha256(bytes) !== sha256) return undefined
-  const parsed = parseYamlRecord(bytes.toString('utf8'))
-  validateRecord('tagCatalog', parsed)
-  return parsed as TagCatalogRecord
+  try {
+    const parsed = parseYamlRecord(bytes.toString('utf8'))
+    validateRecord('tagCatalog', parsed)
+    return parsed as TagCatalogRecord
+  } catch (error) {
+    throw fromRecordError(error, relativePath)
+  }
 }
 
 function isMergedIntoTarget(catalog: TagCatalogRecord | undefined, tagId: string, keepId: string): boolean {
@@ -1190,7 +1313,7 @@ async function storeProposalUnlocked(
 export async function createWikiProposal(root: string, request: WikiProposalRequest): Promise<WikiProposal> {
   return exclusive(async () => {
     validatePendingProposalShape(request.batch)
-    const loaded = await loadWiki(root)
+    const loaded = await loadRecoveredWiki(root)
     await planCommit(root, loaded, request.batch, request.documents, false)
     return storeProposalUnlocked(root, request.batch, request.documents)
   })
@@ -1243,7 +1366,7 @@ export async function createWikiProposalFromDraft(
   documents: readonly BatchDocument[],
 ): Promise<WikiProposal> {
   return exclusive(async () => {
-    const loaded = await loadWiki(root)
+    const loaded = await loadRecoveredWiki(root)
     return storeDraftProposal(root, loaded, draft, documents)
   })
 }
@@ -1288,7 +1411,7 @@ export async function createTagMergeProposal(
   request: WikiTagMergeRequest,
 ): Promise<WikiProposal> {
   return exclusive(async () => {
-    const loaded = await loadWiki(root)
+    const loaded = await loadRecoveredWiki(root)
     const catalog = loaded.snapshot.tagCatalog
     const keep = catalog.tags.find(tag => tag.id === request.keep_tag_id)
     if (keep === undefined) {
@@ -1376,7 +1499,7 @@ export async function createTagUpdateProposal(
   request: WikiTagUpdateRequest,
 ): Promise<WikiProposal> {
   return exclusive(async () => {
-    const loaded = await loadWiki(root)
+    const loaded = await loadRecoveredWiki(root)
     const catalog = loaded.snapshot.tagCatalog
     const tag = catalog.tags.find(item => item.id === request.tag_id)
     if (tag === undefined) {
@@ -1468,7 +1591,7 @@ export async function createTagUnmergeProposal(
   request: WikiTagUnmergeRequest,
 ): Promise<WikiTagUnmergeResult> {
   return exclusive(async () => {
-    const loaded = await loadWiki(root)
+    const loaded = await loadRecoveredWiki(root)
     const currentCatalog = loaded.snapshot.tagCatalog
     const currentTag = currentCatalog.tags.find(tag => tag.id === request.merge_tag_id)
     if (currentTag === undefined) {
@@ -1630,7 +1753,7 @@ export async function listWikiProposals(root: string): Promise<WikiProposal[]> {
       if (proposal !== undefined) proposals.push(proposal)
     }
     return proposals.sort((left, right) =>
-      left.batch.created_at.localeCompare(right.batch.created_at) || left.batch.id.localeCompare(right.batch.id))
+      Date.parse(left.batch.created_at) - Date.parse(right.batch.created_at) || left.batch.id.localeCompare(right.batch.id))
   })
 }
 
@@ -1693,7 +1816,11 @@ export async function confirmWikiProposal(
   }
   const result = await commitWikiBatch(root, { batch: committed, documents })
   await exclusive(async () => {
-    await rm(inside(root, ...PROPOSALS_DIR.split('/'), batchId), { recursive: true, force: true })
+    try {
+      await rm(inside(root, ...PROPOSALS_DIR.split('/'), batchId), { recursive: true, force: true })
+    } catch {
+      // The committed batch marker already hides the leftover copy; cleanup can be retried later.
+    }
   })
   return result
 }

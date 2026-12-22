@@ -56,6 +56,7 @@ import type {
   WikiTagSummary,
 } from './wiki-read'
 import {
+  LEGACY_MIGRATION_ARCHIVE_MAX_LIMIT,
   LEGACY_MIGRATION_ARCHIVE_STREAMS,
   type LegacyMigrationArchivePage,
   type LegacyMigrationArchivePageOptions,
@@ -83,6 +84,9 @@ import type {
 
 /** Largest accepted request body. */
 const MAX_BODY_BYTES = 64 * 1024
+
+/** Largest accepted body for wiki proposal creation and confirmation with full page Markdown. */
+const MAX_WIKI_BODY_BYTES = 10 * 1024 * 1024
 
 /** The route that rebuilds the derived index; it takes no id. */
 const INDEX_REBUILD = '/index/rebuild'
@@ -199,14 +203,16 @@ export interface RouteDeps {
   readonly deleteCard: (path: string) => Promise<DeleteResult>
 }
 
+class BodyTooLargeError extends Error {}
+
 /** Read a request's JSON body, with a size ceiling. */
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk))
     size += buffer.length
-    if (size > MAX_BODY_BYTES) throw new Error(`request body exceeds ${String(MAX_BODY_BYTES)} bytes`)
+    if (size > limit) throw new BodyTooLargeError(`request body exceeds ${String(limit)} bytes`)
     chunks.push(buffer)
   }
   const text = Buffer.concat(chunks).toString('utf8')
@@ -304,11 +310,11 @@ function wikiScopeFromQuery(params: URLSearchParams): WikiScope {
   }
 }
 
-function wikiLimitFromQuery(params: URLSearchParams): number | undefined {
+function wikiLimitFromQuery(params: URLSearchParams, max = MAX_LIMIT): number | undefined {
   const raw = params.get(WIKI_QUERY.limit)
   if (raw === null) return undefined
   if (!/^[1-9]\d*$/u.test(raw)) throw new Error('limit must be a positive integer')
-  return Math.min(Number.parseInt(raw, 10), MAX_LIMIT)
+  return Math.min(Number.parseInt(raw, 10), max)
 }
 
 function migrationArchiveStreamFromQuery(params: URLSearchParams): LegacyMigrationArchiveStream {
@@ -332,6 +338,10 @@ function sendWikiError(res: ServerResponse, cause: unknown): void {
   const error = cause instanceof Error ? cause.message : String(cause)
   if (cause instanceof WikiStoreValidationError) {
     sendJson(res, 400, { error, issues: cause.issues })
+    return
+  }
+  if (cause instanceof BodyTooLargeError) {
+    sendJson(res, 413, { error })
     return
   }
   sendJson(res, 400, { error })
@@ -404,7 +414,7 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
           return
         }
         try {
-          const body = await readBody(req)
+          const body = await readBody(req, MAX_WIKI_BODY_BYTES)
           const batch = objectField(body['batch'], 'batch') as unknown as ChangeBatchRecord
           const documents = documentsField(body['documents'], true) as readonly BatchDocument[]
           sendJson(res, 200, await deps.wiki.createProposal({ batch, documents }))
@@ -496,7 +506,7 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
           return
         }
         if (route === WIKI_MIGRATION_ARCHIVE_PATH) {
-          const limit = wikiLimitFromQuery(url.searchParams)
+          const limit = wikiLimitFromQuery(url.searchParams, LEGACY_MIGRATION_ARCHIVE_MAX_LIMIT)
           const page = await deps.wiki.migrationArchive(
             migrationArchiveStreamFromQuery(url.searchParams),
             {
@@ -606,7 +616,7 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
     if (route === WIKI_PROPOSAL_CONFIRM_PATH || route === WIKI_PROPOSAL_REJECT_PATH) {
       if (!requireMethod(req, res, 'POST')) return
       try {
-        const body = await readBody(req)
+        const body = await readBody(req, MAX_WIKI_BODY_BYTES)
         const id = idOf(body)
         if (id === undefined) {
           sendJson(res, 400, { error: 'id is required' })

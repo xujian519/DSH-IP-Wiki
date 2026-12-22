@@ -8,6 +8,7 @@
  * fixture would make the green run over the repository meaningless.
  */
 import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { checkDocLinks, collectDocs } from './docs'
@@ -19,7 +20,12 @@ const root = process.cwd()
 const FIXTURES = 'tests/gates/fixtures/docs'
 
 /** The files the repository's own docs gate owns. */
-const DOC_STARTS = ['AGENTS.md', 'README.md', 'docs']
+const DOC_STARTS = ['AGENTS.md', 'README.md', 'HANDOFF.md', 'docs']
+
+/** Whether one Markdown document embeds a real local user home path. */
+function hasLocalHomePath(text: string): boolean {
+  return /\/Users\/[A-Za-z0-9._-]+\//u.test(text)
+}
 
 /** Present problems the way a failing gate would, so a green run reads as empty. */
 async function problemsIn(starts: readonly string[]): Promise<string> {
@@ -43,6 +49,16 @@ describe('the doc link gate', () => {
 
   it('finds no broken link in the repository docs', async () => {
     expect(await problemsIn(DOC_STARTS)).toBe('')
+  })
+
+  it('keeps personal home paths out of repository docs and catches them in a fixture string', async () => {
+    expect(hasLocalHomePath('/Users/alice/projects/library')).toBe(true)
+    expect(hasLocalHomePath('/path/to/library')).toBe(false)
+    const offenders: string[] = []
+    for (const file of await collectDocs(root, DOC_STARTS)) {
+      if (hasLocalHomePath(await readFile(join(root, file), 'utf8'))) offenders.push(file)
+    }
+    expect(offenders).toEqual([])
   })
 
   it('runs from the check command', () => {

@@ -23,7 +23,7 @@
     "relativePath": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
     },
     "jurisdiction": {
       "type": "string",
@@ -352,12 +352,16 @@
         "confidentiality": { "$ref": "#/$defs/confidentiality" },
         "scope": { "$ref": "#/$defs/scope" },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/tagId" }, "uniqueItems": true },
-        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidence" }, "uniqueItems": true },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" }, "uniqueItems": true },
         "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" }, "uniqueItems": true },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" },
         "migration": { "$ref": "#/$defs/migrationRecord" }
-      }
+      },
+      "allOf": [{
+        "if": { "properties": { "status": { "not": { "const": "draft" } } }, "required": ["status"] },
+        "then": { "properties": { "evidence": { "type": "array", "minItems": 1 } } }
+      }]
     },
     "sourceSummary": {
       "type": "object",
@@ -385,12 +389,16 @@
         "source_id": { "$ref": "#/$defs/sourceId" },
         "scope": { "$ref": "#/$defs/scope" },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/tagId" }, "uniqueItems": true },
-        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evidence" }, "uniqueItems": true },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" }, "uniqueItems": true },
         "relations": { "type": "array", "items": { "$ref": "#/$defs/relation" }, "uniqueItems": true },
         "created_at": { "type": "string", "format": "date-time" },
         "updated_at": { "type": "string", "format": "date-time" },
         "migration": { "$ref": "#/$defs/migrationRecord" }
-      }
+      },
+      "allOf": [{
+        "if": { "properties": { "status": { "not": { "const": "draft" } } }, "required": ["status"] },
+        "then": { "properties": { "evidence": { "type": "array", "minItems": 1 } } }
+      }]
     },
     "tagCatalog": {
       "type": "object",
@@ -442,7 +450,7 @@
         "status": { "type": "string", "enum": ["pending", "committed", "rejected", "reverted"] },
         "kind": { "type": "string", "enum": ["ingest", "lint", "migration", "manual", "rollback"] },
         "source_ids": { "type": "array", "items": { "$ref": "#/$defs/sourceId" }, "uniqueItems": true },
-        "schema_snapshot": { "$ref": "#/$defs/nonEmptyString" },
+        "schema_snapshot": { "$ref": "#/$defs/sha256" },
         "confidentiality": { "$ref": "#/$defs/confidentiality" },
         "created_at": { "type": "string", "format": "date-time" },
         "confirmed_at": { "type": "string", "format": "date-time" },

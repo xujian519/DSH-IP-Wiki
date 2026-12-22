@@ -3,7 +3,7 @@ id: bt_01JABC
 status: committed
 kind: ingest
 source_ids: [src_01JABC]
-schema_snapshot: schema-v1
+schema_snapshot: "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 confidentiality: public
 created_at: "2026-12-22T16:45:00+08:00"
 confirmed_at: "2026-12-22T16:50:00+08:00"

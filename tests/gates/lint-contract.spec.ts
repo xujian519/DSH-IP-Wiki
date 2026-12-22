@@ -16,6 +16,20 @@ const root = process.cwd()
 /** The oxlint executable the gate script uses. */
 const bin = join(root, 'node_modules', '.bin', 'oxlint')
 
+/** The package manifest, as written. */
+const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+  scripts: Record<string, string>
+}
+
+/** Split the configured lint script into arguments for the real binary. */
+function configuredLintArgs(): string[] {
+  const script = manifest.scripts['lint'] ?? ''
+  const tokens = script.match(/'(?:[^']*)'|"(?:[^"]*)"|\S+/gu) ?? []
+  const cleaned = tokens.map(token => token.replace(/^['"]|['"]$/gu, ''))
+  expect(cleaned[0]).toBe('oxlint')
+  return cleaned.slice(1)
+}
+
 /** One fixture and the rule it must trip. */
 const CASES: readonly (readonly [string, string])[] = [
   ['tests/gates/fixtures/any.ts', 'no-explicit-any'],
@@ -55,9 +69,18 @@ describe('the lint gate', () => {
     })
   }
 
-  it('passes the same run over the sources', () => {
-    const result = lint(['--type-aware', '--deny-warnings', 'src'])
+  it('wires type-aware deny-warnings over the whole repository into the lint script', () => {
+    const args = configuredLintArgs()
+    expect(args).toContain('.')
+    expect(args).toContain('--type-aware')
+    expect(args).toContain('--deny-warnings')
+    expect(args).toContain('--ignore-pattern')
+    expect(args).toContain('tests/gates/fixtures/**')
+  })
+
+  it('passes the configured run over the repository', () => {
+    const result = lint(configuredLintArgs())
     // Current oxlint is silent on a clean run; its exit code is the result.
-    expect(result.status).toBe(0)
+    expect(result.status, result.output).toBe(0)
   })
 })

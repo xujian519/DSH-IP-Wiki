@@ -34,7 +34,7 @@ import {
   type SourceManifestRecord,
 } from './data-model'
 import { inside } from './library'
-import { currentSchemaSnapshot, fileSha256, validateRecord } from './record-runtime'
+import { currentSchemaSnapshot, fileSha256, parseMarkdownRecord, validateRecord } from './record-runtime'
 import {
   LEGACY_ARCHIVE_STREAM_FILES,
   legacyArchiveJsonLines,
@@ -51,7 +51,9 @@ import { readWikiLibrary } from './wiki-read'
 import {
   commitWikiBatch,
   createWikiProposal,
+  readStoredWikiFile,
   readWikiProposal,
+  recoverPendingBatchCommits,
   rejectWikiProposal,
   revisionIdFor,
   type BatchCommitResult,
@@ -348,31 +350,73 @@ function parseDateTime(value: string, what: string): string {
   return new Date(parsed).toISOString()
 }
 
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson)
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== null)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => [key, canonicalJson(item)])
+  }
+  return value
+}
+
 function sourceBatchFor(inventory: LegacyMigrationInventory): string {
-  const hashes = inventory.entries.map(entry => entry.content_sha256).sort(compareText)
-  const digest = createHash('sha256').update(hashes.join('\n'), 'utf8').digest('hex')
+  const normalized: Record<string, unknown> = { ...inventory }
+  Reflect.deleteProperty(normalized, 'generated_at')
+  normalized['entries'] = [...inventory.entries].sort((left, right) => compareText(left.content_sha256, right.content_sha256))
+  normalized['sources'] = [...inventory.sources].sort((left, right) => compareText(left.name, right.name))
+  normalized['warnings'] = [...inventory.warnings].sort((left, right) =>
+    compareText(left.source, right.source)
+    || compareText(left.code, right.code)
+    || compareText(String(left.record_id), String(right.record_id))
+    || compareText(left.message, right.message))
+  const digest = createHash('sha256').update(JSON.stringify(canonicalJson(normalized)), 'utf8').digest('hex')
   return `mig_${digest.slice(0, 12)}`
 }
 
+function contentDigest(content: string): string {
+  return `sha256:${createHash('sha256').update(content).digest('hex')}`
+}
+
+function assertOriginal(value: unknown, contentSha256: string): void {
+  if (!isRecord(value)) throw new WikiMigrationError(`迁移清单原始记录不是对象：${contentSha256}`)
+  if (typeof value['database'] !== 'string' || value['database'] === '') {
+    throw new WikiMigrationError(`迁移清单原始记录缺少来源库：${contentSha256}`)
+  }
+  if (typeof value['content_md'] !== 'string') {
+    throw new WikiMigrationError(`迁移清单原始记录缺少正文：${contentSha256}`)
+  }
+  if (contentDigest(value['content_md']) !== contentSha256) {
+    throw new WikiMigrationError(`迁移清单原始记录正文哈希不一致：${contentSha256}`)
+  }
+}
+
 function assertInventory(inventory: LegacyMigrationInventory): void {
-  const entries: unknown = inventory.entries
-  if (inventory.schema_version !== 1 || !Array.isArray(entries)) {
+  if (!isRecord(inventory) || inventory['schema_version'] !== 1) {
+    throw new WikiMigrationError('迁移清单不符合 v1 结构')
+  }
+  const entries: unknown = inventory['entries']
+  const sources: unknown = inventory['sources']
+  const warnings: unknown = inventory['warnings']
+  if (!Array.isArray(entries) || !Array.isArray(sources) || !Array.isArray(warnings)) {
     throw new WikiMigrationError('迁移清单不符合 v1 结构')
   }
   const seen = new Set<string>()
   for (const entry of entries as readonly LegacyMigrationEntry[]) {
-    if (!SHA_PATTERN.test(entry.content_sha256)) {
-      throw new WikiMigrationError(`迁移清单包含无效正文哈希：${entry.content_sha256}`)
+    if (!isRecord(entry) || !SHA_PATTERN.test(entry.content_sha256)) {
+      throw new WikiMigrationError(`迁移清单包含无效正文哈希：${String((entry as { content_sha256?: unknown } | null)?.content_sha256)}`)
     }
     if (seen.has(entry.content_sha256)) {
       throw new WikiMigrationError(`迁移清单包含重复正文哈希：${entry.content_sha256}`)
     }
-    if (entry.title.trim() === '') {
+    if (typeof entry.title !== 'string' || entry.title.trim() === '') {
       throw new WikiMigrationError(`迁移清单条目缺少标题：${entry.content_sha256}`)
     }
-    if (entry.originals.length === 0) {
+    if (!Array.isArray(entry.originals) || entry.originals.length === 0) {
       throw new WikiMigrationError(`迁移清单条目缺少原始记录：${entry.content_sha256}`)
     }
+    for (const original of entry.originals as readonly unknown[]) assertOriginal(original, entry.content_sha256)
     seen.add(entry.content_sha256)
   }
 }
@@ -384,11 +428,13 @@ async function readStoredInventory(root: string): Promise<StoredLegacyMigrationI
   if (
     !isRecord(parsed)
     || parsed['schema_version'] !== 1
+    || typeof parsed['source_batch'] !== 'string'
+    || typeof parsed['imported_at'] !== 'string'
     || !isRecord(parsed['inventory'])
-    || !Array.isArray(parsed['inventory']['entries'])
   ) {
     throw new WikiMigrationError('迁移清单文件结构无效')
   }
+  assertInventory(parsed['inventory'] as unknown as LegacyMigrationInventory)
   return parsed as unknown as StoredLegacyMigrationInventory
 }
 
@@ -434,6 +480,24 @@ function sameArchiveFiles(
   })
 }
 
+function sameArchiveCounts(
+  left: StoredLegacyMigrationArchive['counts'],
+  right: StoredLegacyMigrationArchive['counts'],
+): boolean {
+  return left.drafts === right.drafts && left.recall_logs === right.recall_logs && left.task_memories === right.task_memories
+}
+
+function isArchiveCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function isArchiveFile(value: unknown): value is LegacyMigrationArchiveFile {
+  if (!isRecord(value)) return false
+  if (typeof value['path'] !== 'string' || typeof value['bytes'] !== 'number' || typeof value['sha256'] !== 'string') return false
+  if (!Number.isInteger(value['bytes']) || value['bytes'] < 0 || !SHA_PATTERN.test(value['sha256'])) return false
+  return (Object.values(LEGACY_ARCHIVE_STREAM_FILES) as readonly string[]).includes(value['path'])
+}
+
 function archiveSummary(stored: StoredLegacyMigrationArchive): LegacyMigrationArchiveSummary {
   return {
     source_batch: stored.source_batch,
@@ -452,20 +516,20 @@ async function readStoredArchive(root: string): Promise<StoredLegacyMigrationArc
     !isRecord(parsed)
     || parsed['schema_version'] !== 1
     || typeof parsed['source_batch'] !== 'string'
+    || !/^mig_[0-9a-f]{12}$/u.test(parsed['source_batch'])
     || typeof parsed['imported_at'] !== 'string'
     || !isRecord(parsed['counts'])
-    || typeof parsed['counts']['drafts'] !== 'number'
-    || typeof parsed['counts']['recall_logs'] !== 'number'
-    || typeof parsed['counts']['task_memories'] !== 'number'
+    || !isArchiveCount(parsed['counts']['drafts'])
+    || !isArchiveCount(parsed['counts']['recall_logs'])
+    || !isArchiveCount(parsed['counts']['task_memories'])
     || !Array.isArray(parsed['files'])
-    || !parsed['files'].every(file => (
-      isRecord(file)
-      && typeof file['path'] === 'string'
-      && typeof file['bytes'] === 'number'
-      && typeof file['sha256'] === 'string'
-    ))
+    || !parsed['files'].every(isArchiveFile)
   ) {
     throw new WikiMigrationError('迁移归档清单文件结构无效')
+  }
+  const paths = parsed['files'].map((file: LegacyMigrationArchiveFile) => file.path)
+  if (new Set(paths).size !== paths.length || Object.values(LEGACY_ARCHIVE_STREAM_FILES).some(path => !paths.includes(path))) {
+    throw new WikiMigrationError('迁移归档清单缺少或重复文件项')
   }
   return parsed as unknown as StoredLegacyMigrationArchive
 }
@@ -556,15 +620,15 @@ async function loadArchiveStream(
   stream: LegacyMigrationArchiveStream,
 ): Promise<LoadedArchiveStream> {
   const detail = ARCHIVE_STREAM_DETAILS[stream]
-  const file = stored.files.find(item => item.path === detail.file)
-  if (file === undefined) throw new WikiMigrationError(`迁移归档清单缺少文件：${detail.file}`)
+  // readStoredArchive requires exactly the three stream files, so the entry exists here.
+  const file = stored.files.find(item => item.path === detail.file) as LegacyMigrationArchiveFile
   const bytes = await readOptional(inside(root, ...ARCHIVE_DIR.split('/'), detail.file))
   if (bytes === undefined) throw new WikiMigrationError(`迁移归档文件缺失：${detail.file}`)
   if (bytes.byteLength !== file.bytes || fileSha256(bytes) !== file.sha256) {
     throw new WikiMigrationError(`迁移归档文件与清单不一致：${detail.file}`)
   }
   const text = bytes.toString('utf8')
-  const lines = text === '' ? [] : text.slice(0, -1).split('\n')
+  const lines = text === '' ? [] : text.replace(/\n$/u, '').split('\n')
   if (lines.length !== stored.counts[detail.count]) {
     throw new WikiMigrationError(`迁移归档计数与清单不一致：${detail.file}`)
   }
@@ -583,6 +647,15 @@ async function loadArchiveStream(
   return { bytes, rows }
 }
 
+async function archiveStreamsVerifiable(root: string, stored: StoredLegacyMigrationArchive): Promise<boolean> {
+  try {
+    for (const stream of LEGACY_MIGRATION_ARCHIVE_STREAMS) await loadArchiveStream(root, stored, stream)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function bumpGroup(map: Map<string, MutableGroupCount>, name: string, pending: boolean): void {
   const current = map.get(name) ?? { entry_count: 0, pending_count: 0 }
   current.entry_count += 1
@@ -591,9 +664,8 @@ function bumpGroup(map: Map<string, MutableGroupCount>, name: string, pending: b
 }
 
 function firstOriginal(entry: LegacyMigrationEntry): LegacyMigrationEntryOriginal {
-  const first = entry.originals[0]
-  if (first === undefined) throw new WikiMigrationError(`迁移条目缺少原始记录：${entry.content_sha256}`)
-  return first
+  // assertInventory rejects entries without originals before they reach this point.
+  return entry.originals[0] as LegacyMigrationEntryOriginal
 }
 
 function legacyOriginalRecords(entry: LegacyMigrationEntry): MigrationOriginalRecord[] {
@@ -697,8 +769,9 @@ async function commitIndependentEntry(
 ): Promise<{ readonly decision: LegacyMigrationDecision; readonly commit: BatchCommitResult }> {
   const source = await ensureLegacySource(root, stored, entry)
   const pageId = migrationId('kp_mig', entry.content_sha256)
+  const batchId = migrationId('bt_mig', entry.content_sha256)
   const title = entry.title.trim()
-  const record: KnowledgePageRecord = {
+  const buildRecord = (timestamp: string): KnowledgePageRecord => ({
     schema_version: 1,
     id: pageId,
     record_type: 'knowledge_page',
@@ -707,51 +780,72 @@ async function commitIndependentEntry(
     confidentiality: 'confidential',
     scope: { jurisdictions: [], procedures: [] },
     evidence: [source.evidence],
-    created_at: decidedAt,
-    updated_at: decidedAt,
-    migration: migrationRecordFor(stored, entry, decidedAt),
-  }
-  const content = markdownWithFrontmatter(record, `# ${title}\n\n${source.content}\n`)
-  const afterSha = fileSha256(content)
+    created_at: timestamp,
+    updated_at: timestamp,
+    migration: migrationRecordFor(stored, entry, timestamp),
+  })
+  const contentFor = (timestamp: string): string =>
+    markdownWithFrontmatter(buildRecord(timestamp), `# ${title}\n\n${source.content}\n`)
+  await recoverPendingBatchCommits(root)
   const existing = await readOptional(inside(root, 'Wiki', 'pages', `${pageId}.md`))
-  let commit: BatchCommitResult
   if (existing !== undefined) {
-    if (fileSha256(existing) !== afterSha) {
+    const parsed = parseMarkdownRecord(existing.toString('utf8'))
+    validateRecord('knowledgePage', parsed.metadata)
+    const existingRecord = parsed.metadata as KnowledgePageRecord
+    const recoveredAt = existingRecord.updated_at
+    const expected = contentFor(recoveredAt)
+    if (fileSha256(existing) !== fileSha256(expected)) {
       throw new WikiMigrationError(`迁移知识页已存在且内容不同：${pageId}`)
     }
-    commit = {
-      batch_id: migrationId('bt_mig', entry.content_sha256),
-      documents: [{
-        target_id: pageId,
-        path: `Wiki/pages/${pageId}.md`,
-        revision_id: revisionIdFor(pageId, afterSha),
-      }],
+    const batchBytes = await readOptional(inside(root, '.dsh-ip-wiki', 'batches', `${batchId}.json`))
+    if (batchBytes === undefined) {
+      throw new WikiMigrationError(`迁移知识页已存在但缺少提交批次：${pageId}`)
     }
-  } else {
-    const changeId = migrationId('chg_mig', entry.content_sha256)
-    const batch: ChangeBatchRecord = {
-      schema_version: 1,
-      id: migrationId('bt_mig', entry.content_sha256),
-      status: 'committed',
-      kind: 'migration',
-      source_ids: [source.sourceId],
-      schema_snapshot: currentSchemaSnapshot(),
-      confidentiality: 'confidential',
-      created_at: decidedAt,
-      confirmed_at: decidedAt,
-      changes: [{
-        id: changeId,
-        action: 'create',
-        target_id: pageId,
-        risk: 'key',
-        before_sha256: null,
-        after_sha256: afterSha,
-        reason: `迁入旧工作台条目：${title}`,
-      }],
-      decisions: [{ change_id: changeId, decision: 'accepted', decided_at: decidedAt }],
+    const afterSha = fileSha256(existing)
+    return {
+      decision: {
+        content_sha256: entry.content_sha256,
+        destination: 'independent',
+        decided_at: recoveredAt,
+        page_id: pageId,
+        source_id: source.sourceId,
+        batch_id: batchId,
+      },
+      commit: {
+        batch_id: batchId,
+        documents: [{
+          target_id: pageId,
+          path: `Wiki/pages/${pageId}.md`,
+          revision_id: revisionIdFor(pageId, afterSha),
+        }],
+      },
     }
-    commit = await commitWikiBatch(root, { batch, documents: [{ target_id: pageId, content }] })
   }
+  const content = contentFor(decidedAt)
+  const afterSha = fileSha256(content)
+  const changeId = migrationId('chg_mig', entry.content_sha256)
+  const batch: ChangeBatchRecord = {
+    schema_version: 1,
+    id: batchId,
+    status: 'committed',
+    kind: 'migration',
+    source_ids: [source.sourceId],
+    schema_snapshot: currentSchemaSnapshot(),
+    confidentiality: 'confidential',
+    created_at: decidedAt,
+    confirmed_at: decidedAt,
+    changes: [{
+      id: changeId,
+      action: 'create',
+      target_id: pageId,
+      risk: 'key',
+      before_sha256: null,
+      after_sha256: afterSha,
+      reason: `迁入旧工作台条目：${title}`,
+    }],
+    decisions: [{ change_id: changeId, decision: 'accepted', decided_at: decidedAt }],
+  }
+  const commit = await commitWikiBatch(root, { batch, documents: [{ target_id: pageId, content }] })
   return {
     decision: {
       content_sha256: entry.content_sha256,
@@ -765,6 +859,17 @@ async function commitIndependentEntry(
   }
 }
 
+function mergeProposalMatches(existing: WikiProposal, targetId: string, sourceId: string): boolean {
+  const change = existing.batch.changes[0] as ChangeBatchChange
+  const checks = [
+    change.action === 'merge',
+    change.target_id === targetId,
+    existing.batch.kind === 'migration',
+    existing.batch.source_ids?.includes(sourceId) === true,
+  ]
+  return checks.every(Boolean)
+}
+
 async function createMergeEntryProposal(
   root: string,
   stored: StoredLegacyMigrationInventory,
@@ -772,12 +877,11 @@ async function createMergeEntryProposal(
   targetId: string,
   decidedAt: string,
 ): Promise<{ readonly decision: LegacyMigrationDecision; readonly proposal: WikiProposal }> {
-  const library = await readWikiLibrary(root)
-  const target = library.documents.find(document => (
-    document.record.id === targetId && document.record.record_type === 'knowledge_page'
-  ))
-  if (target === undefined) throw new WikiMigrationError(`合并目标页面不存在：${targetId}`)
-  const record = target.record as KnowledgePageRecord
+  const target = await readStoredWikiFile(root, targetId)
+  if (target === undefined || target.record.record_type !== 'knowledge_page') {
+    throw new WikiMigrationError(`合并目标页面不存在：${targetId}`)
+  }
+  const record = target.record
   if (record.status === 'archived' || record.status === 'superseded') {
     throw new WikiMigrationError(`合并目标页面状态不可合并：${record.status}`)
   }
@@ -808,7 +912,7 @@ async function createMergeEntryProposal(
   const afterBody = `${target.body.trimEnd()}\n\n## ${title}\n\n${source.content}\n`
   const content = markdownWithFrontmatter(afterRecord, afterBody)
   const afterSha = fileSha256(content)
-  const beforeSha = fileSha256(await readFile(inside(root, 'Wiki', 'pages', `${targetId}.md`)))
+  const beforeSha = fileSha256(target.bytes)
   const baseProposalId = migrationId('bt_mig', entry.content_sha256)
   const baseChangeId = migrationId('chg_mig', entry.content_sha256)
   let attempt = 1
@@ -819,9 +923,9 @@ async function createMergeEntryProposal(
     const changeId = `${baseChangeId}${suffix}`
     const existing = await readWikiProposal(root, proposalId)
     if (existing !== undefined) {
-      const change = existing.batch.changes[0] as ChangeBatchChange
-      const matches = change.target_id === targetId && change.after_sha256 === afterSha
-      if (!matches) throw new WikiMigrationError(`迁移提案 ID 冲突：${proposalId}`)
+      if (!mergeProposalMatches(existing, targetId, source.sourceId)) {
+        throw new WikiMigrationError(`迁移提案 ID 冲突：${proposalId}`)
+      }
       candidate = { proposalId, changeId, existing }
     } else if (await readOptional(inside(root, '.dsh-ip-wiki', 'batches', `${proposalId}.json`)) === undefined) {
       candidate = { proposalId, changeId }
@@ -938,15 +1042,20 @@ export async function importLegacyMigrationArchive(
       bytes: Buffer.byteLength(stream.content, 'utf8'),
       sha256: fileSha256(stream.content),
     }))
+    const counts = {
+      drafts: archive.drafts.length,
+      recall_logs: archive.recall_logs.length,
+      task_memories: archive.task_memories.length,
+    }
     const existing = await readStoredArchive(root)
     if (
       existing !== undefined
       && existing.source_batch === storedInventory.source_batch
       && sameArchiveFiles(existing.files, files)
+      && sameArchiveCounts(existing.counts, counts)
     ) {
-      return archiveSummary(existing)
-    }
-    if (existing !== undefined) {
+      if (await archiveStreamsVerifiable(root, existing)) return archiveSummary(existing)
+    } else if (existing !== undefined) {
       const decisions = await readDecisions(root)
       if (decisions.length > 0) throw new WikiMigrationError('已有迁入决定，不能替换迁移归档')
     }
@@ -955,11 +1064,7 @@ export async function importLegacyMigrationArchive(
       schema_version: 1,
       source_batch: storedInventory.source_batch,
       imported_at: importedAt,
-      counts: {
-        drafts: archive.drafts.length,
-        recall_logs: archive.recall_logs.length,
-        task_memories: archive.task_memories.length,
-      },
+      counts,
       files,
     }
     for (const stream of streams) {
@@ -1181,6 +1286,12 @@ export async function decideLegacyMigrationEntry(
     if (existing !== undefined && existing.destination !== 'defer') {
       if (existing.destination !== request.destination) {
         throw new WikiMigrationError(`该条目已有迁移去向：${existing.destination}`)
+      }
+      if (
+        existing.destination === 'merge'
+        && existing.target_id !== String(request.target_id ?? '').trim()
+      ) {
+        throw new WikiMigrationError(`该条目已有合并去向指向其他目标：${String(existing.target_id)}，请先撤销`)
       }
       return { decision: existing }
     }

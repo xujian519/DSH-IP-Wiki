@@ -22,7 +22,7 @@ Status: implemented
 - 全量门禁：`pnpm run check` 通过，892 项测试通过、7 项需本地模型或真库环境的评测跳过，所有 `src/**` 文件的行、分支、函数和语句覆盖率均为 100%；`pnpm run build` 成功。
 - 新增 [`tests/legacy-migration.spec.ts`](../../../tests/legacy-migration.spec.ts) 2 项：临时卡片库的完整/最小/废弃/未知类型/无 frontmatter 卡片扫描，覆盖元数据、缺省回退、`invalid-card` 告警、确认卡优先排序、重复正文、标签计数与源目录未变；工作台与卡片库同正文跨来源归并。另补卡片库来源校验（空名称/根、重复名称、缺失目录、非目录）。
 - [`tests/wiki-migration.spec.ts`](../../../tests/wiki-migration.spec.ts) 覆盖真实扫描的卡片库清单导入、复核 `card_statuses`、详情卡片元数据与独立页落盘；[`tests/wiki-parse.spec.ts`](../../../tests/wiki-parse.spec.ts) 覆盖卡片元数据完整/缺省解析、`invalid-card` 告警码与坏 `card` 逐段点名；[`tests/wiki-panel.spec.tsx`](../../../tests/wiki-panel.spec.tsx) 覆盖卡片状态芯片、完整与最小卡片元数据展示以及未知状态原样显示。
-- 真实卡片库只读验收：对 `/Users/xujian/projects/LLM-wiki-card` 运行 `--card-library card-library=<卡片库根>`，得到 1,153 个待复核条目（129 已确认、961 草稿、63 已废弃）、1,000 个旧标签分组、0 条告警、67 条同题异文标记、4 条来源缺失标记与 63 条替代标记；扫描并导入临时库前后卡片库文件哈希一致，临时复核总览为 1,153 条与来源分组 `card-library` 1,153 条。
+- 真实卡片库只读验收：对 `<卡片库根>` 运行 `--card-library card-library=<卡片库根>`，得到 1,153 个待复核条目（129 已确认、961 草稿、63 已废弃）、1,000 个旧标签分组、0 条告警、67 条同题异文标记、4 条来源缺失标记与 63 条替代标记；扫描并导入临时库前后卡片库文件哈希一致，临时复核总览为 1,153 条与来源分组 `card-library` 1,153 条。
 - 真浏览器验收（独立 harness 取真实扫描条目的已确认/草稿/已废弃三张卡片，真实 HTTP 路由 + 临时库）：列表显示状态芯片与来源/旧标签分组，标签分组筛选与搜索生效，详情显示卡片路径、类型、状态、领域、概念、置信/质量、旧关系与来源路径状态；390×844 视口修复了新增芯片与长来源路径造成的横向溢出，复测 `readerScrollWidth === readerClientWidth === 390`、`docScrollWidth === 390`。
 
 ## Alternatives considered

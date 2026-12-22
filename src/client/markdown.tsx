@@ -10,6 +10,15 @@
  */
 import { useMemo, type ReactNode } from 'react'
 
+/** Allow http(s), mailto and relative links; reject script-capable schemes. */
+function safeLinkHref(url: string): string | undefined {
+  const trimmed = url.trim()
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/u.exec(trimmed)
+  if (scheme === null) return trimmed
+  const name = (scheme[1] as string).toLowerCase()
+  return name === 'http' || name === 'https' || name === 'mailto' ? trimmed : undefined
+}
+
 /** One rendered block. */
 type Block =
   | { readonly kind: 'heading'; readonly level: number; readonly text: string }
@@ -235,11 +244,15 @@ function inline(text: string, keyPrefix: string, wikilink: WikilinkAccess | unde
       // The alternation admits exactly the link form here, so the split cannot
       // fail: label between `[` and `](`, url between `](` and `)`.
       const split = token.indexOf('](')
-      nodes.push(
-        <a key={key} href={token.slice(split + 2, -1)} target="_blank" rel="noreferrer">
-          {token.slice(1, split)}
-        </a>,
-      )
+      const label = token.slice(1, split)
+      const href = safeLinkHref(token.slice(split + 2, -1))
+      nodes.push(href === undefined ? (
+        <span key={key} className="iw-wikilink">{label}</span>
+      ) : (
+        <a key={key} href={href} target="_blank" rel="noopener noreferrer">
+          {label}
+        </a>
+      ))
     }
     cursor = start + token.length
     index += 1

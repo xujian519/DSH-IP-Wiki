@@ -63,10 +63,14 @@ function sha(ch: string): string {
   return `sha256:${ch.repeat(64)}`
 }
 
-const HASH_A = sha('a')
-const HASH_B = sha('b')
-const HASH_C = sha('c')
-const HASH_D = sha('d')
+const HASH_A = fileSha256('正文甲')
+const HASH_B = fileSha256('正文乙')
+const HASH_C = fileSha256('正文丙')
+const HASH_D = fileSha256('正文丁')
+const HASH_BLANK = fileSha256('   ')
+const HEX_A = HASH_A.slice('sha256:'.length, 'sha256:'.length + 24)
+const HEX_B = HASH_B.slice('sha256:'.length, 'sha256:'.length + 24)
+const HEX_C = HASH_C.slice('sha256:'.length, 'sha256:'.length + 24)
 
 function original(
   over: Partial<LegacyMigrationEntryOriginal> & {
@@ -282,7 +286,7 @@ describe('legacy migration import and review', () => {
     const otherInventory = inventoryOf([entry({
       content_sha256: HASH_D,
       title: '另一批',
-      originals: [original({ database: 'wb-x', id: 'x', content_md: '丁' })],
+      originals: [original({ database: 'wb-x', id: 'x', content_md: '正文丁' })],
     })])
     const replaced = await importLegacyMigrationInventory(other, sampleInventory())
     await importLegacyMigrationInventory(other, otherInventory)
@@ -464,7 +468,7 @@ describe('legacy migration import and review', () => {
     const other = inventoryOf([entry({
       content_sha256: HASH_D,
       title: '另一批',
-      originals: [original({ database: 'wb-x', id: 'x', content_md: '丁' })],
+      originals: [original({ database: 'wb-x', id: 'x', content_md: '正文丁' })],
     })])
     await importLegacyMigrationInventory(root, other)
     expect((await readLegacyMigrationReview(root))?.archive).toBeUndefined()
@@ -650,7 +654,7 @@ describe('legacy migration import and review', () => {
     await importLegacyMigrationInventory(staleRoot, inventoryOf([entry({
       content_sha256: HASH_D,
       title: '另一批',
-      originals: [original({ database: 'wb-x', id: 'x', content_md: '丁' })],
+      originals: [original({ database: 'wb-x', id: 'x', content_md: '正文丁' })],
     })]))
     await expect(readLegacyMigrationArchivePage(staleRoot, 'drafts'))
       .rejects.toThrow('迁移归档与当前迁移清单批次不一致')
@@ -693,7 +697,7 @@ describe('legacy migration import and review', () => {
 
     await writeFile(manifestPath, JSON.stringify({ ...manifest, files: [] }, null, 2), 'utf8')
     await expect(readLegacyMigrationArchivePage(root, 'drafts'))
-      .rejects.toThrow('迁移归档清单缺少文件：drafts.jsonl')
+      .rejects.toThrow('迁移归档清单缺少或重复文件项')
     await restore()
 
     await rm(draftsPath)
@@ -763,7 +767,7 @@ describe('legacy migration import and review', () => {
     await importLegacyMigrationInventory(staleRoot, inventoryOf([entry({
       content_sha256: HASH_D,
       title: '另一批',
-      originals: [original({ database: 'wb-x', id: 'x', content_md: '丁' })],
+      originals: [original({ database: 'wb-x', id: 'x', content_md: '正文丁' })],
     })]))
     await expect(exportLegacyMigrationArchive(staleRoot, outDir))
       .rejects.toThrow('迁移归档与当前迁移清单批次不一致')
@@ -776,15 +780,25 @@ describe('legacy migration import and review', () => {
     const root = await makeTemp()
     const base = sampleInventory()
     const invalid: unknown[] = [
+      null,
       { ...base, schema_version: 2 },
       { ...base, entries: 'not-an-array' },
+      { ...base, sources: 'not-an-array' },
+      { ...base, warnings: 'not-an-array' },
+      inventoryOf([null as never]),
+      inventoryOf(['entry' as never]),
       inventoryOf([entry({ content_sha256: 'not-a-hash', title: 'x', originals: [original({ database: 'd', id: '1', content_md: 'x' })] })]),
       inventoryOf([
-        entry({ content_sha256: HASH_A, title: 'x', originals: [original({ database: 'd', id: '1', content_md: 'x' })] }),
-        entry({ content_sha256: HASH_A, title: 'y', originals: [original({ database: 'd', id: '2', content_md: 'y' })] }),
+        entry({ content_sha256: HASH_A, title: 'x', originals: [original({ database: 'd', id: '1', content_md: '正文甲' })] }),
+        entry({ content_sha256: HASH_A, title: 'y', originals: [original({ database: 'd', id: '2', content_md: '正文甲' })] }),
       ]),
-      inventoryOf([entry({ content_sha256: HASH_A, title: '  ', originals: [original({ database: 'd', id: '1', content_md: 'x' })] })]),
+      inventoryOf([entry({ content_sha256: HASH_A, title: '  ', originals: [original({ database: 'd', id: '1', content_md: '正文甲' })] })]),
       inventoryOf([entry({ content_sha256: HASH_A, title: 'x', originals: [] })]),
+      inventoryOf([entry({ content_sha256: HASH_A, title: 'x', originals: [null as never] })]),
+      inventoryOf([entry({ content_sha256: HASH_A, title: 'x', originals: [{ ...original({ database: 'd', id: '1', content_md: '正文甲' }), database: 3 } as never] })]),
+      inventoryOf([entry({ content_sha256: HASH_A, title: 'x', originals: [{ ...original({ database: 'd', id: '1', content_md: '正文甲' }), database: '' } as never] })]),
+      inventoryOf([entry({ content_sha256: HASH_A, title: 'x', originals: [{ ...original({ database: 'd', id: '1', content_md: '正文甲' }), content_md: null } as never] })]),
+      inventoryOf([entry({ content_sha256: HASH_A, title: 'x', originals: [original({ database: 'd', id: '1', content_md: '正文乙' })] })]),
     ]
     for (const candidate of invalid) {
       await expect(importLegacyMigrationInventory(root, candidate as LegacyMigrationInventory))
@@ -795,9 +809,96 @@ describe('legacy migration import and review', () => {
     const changed = inventoryOf([entry({
       content_sha256: HASH_D,
       title: '换一批',
-      originals: [original({ database: 'wb-x', id: 'x', content_md: '丁' })],
+      originals: [original({ database: 'wb-x', id: 'x', content_md: '正文丁' })],
     })])
     await expect(importLegacyMigrationInventory(root, changed)).rejects.toThrow('已有迁入决定，不能替换迁移清单')
+  })
+
+  it('binds the source batch to full inventory metadata and ignores scan time', async () => {
+    const base = sampleInventory()
+    const rootA = await makeTemp()
+    const first = await importLegacyMigrationInventory(rootA, base)
+    const regenerated = { ...base, generated_at: '2026-12-23T00:00:00+08:00' }
+    expect((await importLegacyMigrationInventory(rootA, regenerated)).source_batch).toBe(first.source_batch)
+
+    const changed: LegacyMigrationInventory = {
+      ...base,
+      sources: [
+        {
+          name: 'wb-b', path: '/b', entry_count: 1, distinct_content_count: 1,
+          draft_count: 0, knowledge_draft_count: 0, abandoned_draft_count: 0, recall_log_count: 0, task_memory_count: 0,
+        },
+        {
+          name: 'wb-a', path: '/a', entry_count: 2, distinct_content_count: 2,
+          draft_count: 0, knowledge_draft_count: 0, abandoned_draft_count: 0, recall_log_count: 0, task_memory_count: 0,
+        },
+      ],
+      warnings: [
+        { source: 'wb-b', code: 'invalid-tags', record_id: 'x0', message: '另一来源' },
+        { source: 'wb-a', code: 'invalid-tags', record_id: 'x1', message: '坏标签' },
+        { source: 'wb-a', code: 'invalid-tags', record_id: 'x2', message: '坏标签' },
+        { source: 'wb-a', code: 'invalid-tags', record_id: 'x2', message: '另一条' },
+        { source: 'wb-a', code: 'invalid-usage', record_id: 'x2', message: '坏召回' },
+      ],
+      entries: base.entries.map(item => item.content_sha256 === HASH_A ? { ...item, title: '改标题' } : item),
+    }
+    const rootB = await makeTemp()
+    const second = await importLegacyMigrationInventory(rootB, changed)
+    expect(second.source_batch).not.toBe(first.source_batch)
+  })
+
+  it('repairs corrupted stored archive files on re-import and rejects incomplete manifests', async () => {
+    const root = await readyRoot()
+    const archive: LegacyMigrationArchive = {
+      drafts: [{ database: 'wb-a', id: 'd1', kind_code: 'knowledge' } as never],
+      recall_logs: [{ database: 'wb-a', id: 1, query: 'q' } as never],
+      task_memories: [],
+    }
+    const imported = await importLegacyMigrationArchive(root, archive)
+    const archiveDir = join(root, '.dsh-ip-wiki/migration/archive')
+    const draftsPath = join(archiveDir, 'drafts.jsonl')
+    const manifestPath = join(archiveDir, 'manifest.json')
+    const healthy = await readFile(draftsPath)
+    await writeFile(draftsPath, 'broken\n', 'utf8')
+    const repaired = await importLegacyMigrationArchive(root, archive)
+    expect(repaired).toEqual(imported)
+    expect(await readFile(draftsPath)).toEqual(healthy)
+
+    const manifestText = await readFile(manifestPath, 'utf8')
+    const manifest = JSON.parse(manifestText) as {
+      counts: { drafts: number; recall_logs: number; task_memories: number }
+      files: { path: string; bytes: number; sha256: string }[]
+    }
+    const invalidManifests: unknown[] = [
+      { ...manifest, counts: { ...manifest.counts, drafts: -1 } },
+      { ...manifest, counts: { ...manifest.counts, drafts: 1.5 } },
+      { ...manifest, counts: { ...manifest.counts, drafts: '1' } },
+      { ...manifest, files: [...manifest.files, { path: 'extra.jsonl', bytes: 0, sha256: `sha256:${'a'.repeat(64)}` }] },
+      { ...manifest, files: manifest.files.map((file, index) => index === 0 ? { ...file, bytes: -1 } : file) },
+      { ...manifest, files: manifest.files.map((file, index) => index === 0 ? { ...file, bytes: 1.5 } : file) },
+      { ...manifest, files: manifest.files.map((file, index) => index === 0 ? { ...file, sha256: 'bad' } : file) },
+      { ...manifest, files: manifest.files.map((file, index) => index === 0 ? { ...file, path: 'other.jsonl' } : file) },
+      { ...manifest, files: manifest.files.map((file, index) => index === 0 ? 'bad' : file) },
+      { ...manifest, files: manifest.files.map((file, index) => index === 1 ? { ...file, path: manifest.files[0]?.path ?? '' } : file) },
+      { ...manifest, source_batch: 'bad-batch' },
+    ]
+    for (const candidate of invalidManifests) {
+      await writeFile(manifestPath, JSON.stringify(candidate), 'utf8')
+      await expect(readLegacyMigrationArchivePage(root, 'drafts')).rejects.toThrow(WikiMigrationError)
+    }
+    await writeFile(manifestPath, manifestText, 'utf8')
+
+    const noNewline = JSON.stringify(archive.drafts[0])
+    const noNewlineManifest = {
+      ...manifest,
+      files: manifest.files.map(file => file.path === 'drafts.jsonl'
+        ? { path: file.path, bytes: Buffer.byteLength(noNewline, 'utf8'), sha256: fileSha256(noNewline) }
+        : file),
+    }
+    await writeFile(draftsPath, noNewline, 'utf8')
+    await writeFile(manifestPath, JSON.stringify(noNewlineManifest), 'utf8')
+    const page = await readLegacyMigrationArchivePage(root, 'drafts')
+    expect(page?.rows.map(row => row.raw)).toEqual([noNewline])
   })
 
   it('reports corrupt stored inventory and decision files', async () => {
@@ -906,7 +1007,7 @@ describe('legacy migration decisions', () => {
       destination: 'independent',
       decided_at: NOW,
     })
-    const hex = 'a'.repeat(24)
+    const hex = HEX_A
     expect(result.decision).toEqual({
       content_sha256: HASH_A,
       destination: 'independent',
@@ -1006,6 +1107,70 @@ describe('legacy migration decisions', () => {
     })).rejects.toThrow('迁移知识页已存在且内容不同')
   })
 
+  it('recovers an interrupted independent decision with a new timestamp and reports a missing batch', async () => {
+    const root = await readyRoot()
+    const first = await decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'independent',
+      decided_at: NOW,
+    })
+    const pagePath = join(root, `Wiki/pages/kp_mig${HEX_A}.md`)
+    const pageBytes = await readFile(pagePath)
+    await resetDecisions(root)
+    const retried = await decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'independent',
+      decided_at: '2026-12-23T12:00:00.000Z',
+    })
+    expect(retried.decision.decided_at).toBe(NOW)
+    expect(retried.commit).toEqual(first.commit)
+    expect(await readFile(pagePath)).toEqual(pageBytes)
+
+    await rm(join(root, `.dsh-ip-wiki/batches/bt_mig${HEX_A}.json`))
+    await resetDecisions(root)
+    await expect(decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'independent',
+      decided_at: '2026-12-24T12:00:00.000Z',
+    })).rejects.toThrow('迁移知识页已存在但缺少提交批次')
+  })
+
+  it('reuses a pending merge proposal after a lost decision and rejects a different merge target', async () => {
+    const root = await readyRoot()
+    const independent = await decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_B,
+      destination: 'independent',
+      decided_at: NOW,
+    })
+    const targetId = independent.decision.page_id as string
+    await resetDecisions(root)
+    const first = await decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'merge',
+      target_id: targetId,
+      decided_at: NOW,
+    })
+    await resetDecisions(root)
+    const retried = await decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'merge',
+      target_id: targetId,
+      decided_at: '2026-12-23T12:00:00.000Z',
+    })
+    expect(retried.proposal?.batch.id).toBe(first.proposal?.batch.id)
+    await expect(decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'merge',
+      target_id: 'kp_OTHER_TARGET',
+      decided_at: NOW,
+    })).rejects.toThrow('该条目已有合并去向指向其他目标')
+    await expect(decideLegacyMigrationEntry(root, {
+      content_sha256: HASH_A,
+      destination: 'merge',
+      decided_at: NOW,
+    })).rejects.toThrow('该条目已有合并去向指向其他目标')
+  })
+
   it('falls back to the imported time for missing legacy timestamps and rejects bodyless or Raw-conflicting entries', async () => {
     const root = await readyRoot()
     await decideLegacyMigrationEntry(root, {
@@ -1013,7 +1178,7 @@ describe('legacy migration decisions', () => {
       destination: 'independent',
       decided_at: NOW,
     })
-    const hexB = 'b'.repeat(24)
+    const hexB = HEX_B
     const manifestB = parseYaml(
       await readFile(join(root, `Raw/sources/src_mig${hexB}/source.yaml`), 'utf8'),
     ) as SourceManifestRecord
@@ -1021,18 +1186,18 @@ describe('legacy migration decisions', () => {
 
     const emptyRoot = await makeTemp()
     await importLegacyMigrationInventory(emptyRoot, inventoryOf([entry({
-      content_sha256: HASH_D,
+      content_sha256: HASH_BLANK,
       title: '空白正文',
       originals: [original({ database: 'wb-x', id: 'x', content_md: '   ' })],
     })]))
     await expect(decideLegacyMigrationEntry(emptyRoot, {
-      content_sha256: HASH_D,
+      content_sha256: HASH_BLANK,
       destination: 'independent',
       decided_at: NOW,
     })).rejects.toThrow('旧条目缺少正文')
 
     const conflictRoot = await readyRoot()
-    const hex = 'a'.repeat(24)
+    const hex = HEX_A
     await write(conflictRoot, `Raw/sources/src_mig${hex}/assets/original.md`, '别的正文')
     await expect(decideLegacyMigrationEntry(conflictRoot, {
       content_sha256: HASH_A,
@@ -1051,23 +1216,12 @@ describe('legacy migration decisions', () => {
       content_sha256: HASH_A,
       destination: 'history',
       decided_at: NOW,
-    })).resolves.toMatchObject({ decision: { destination: 'history' } })
-    await expect(decideLegacyMigrationEntry(missingOriginals, {
-      content_sha256: HASH_A,
-      destination: 'independent',
-      decided_at: NOW,
-    })).rejects.toThrow('该条目已有迁移去向')
-    await resetDecisions(missingOriginals)
-    await expect(decideLegacyMigrationEntry(missingOriginals, {
-      content_sha256: HASH_A,
-      destination: 'independent',
-      decided_at: NOW,
-    })).rejects.toThrow('迁移条目缺少原始记录')
+    })).rejects.toThrow('迁移清单条目缺少原始记录')
   })
 
   it('creates a merge proposal without touching the target page and appends evidence once confirmed', async () => {
     const root = await readyRoot()
-    const hexA = 'a'.repeat(24)
+    const hexA = HEX_A
     await decideLegacyMigrationEntry(root, {
       content_sha256: HASH_A,
       destination: 'independent',
@@ -1082,7 +1236,7 @@ describe('legacy migration decisions', () => {
       target_id: targetId,
       decided_at: NOW,
     })
-    const hexB = 'b'.repeat(24)
+    const hexB = HEX_B
     expect(merged.decision).toEqual({
       content_sha256: HASH_B,
       destination: 'merge',
@@ -1143,7 +1297,7 @@ describe('legacy migration decisions', () => {
 
   it('reuses a matching pending merge proposal and rejects a conflicting one', async () => {
     const root = await readyRoot()
-    const hexA = 'a'.repeat(24)
+    const hexA = HEX_A
     await decideLegacyMigrationEntry(root, {
       content_sha256: HASH_A,
       destination: 'independent',
@@ -1166,7 +1320,7 @@ describe('legacy migration decisions', () => {
     expect(reused.proposal?.batch.id).toBe(first.proposal?.batch.id)
     expect(reused.proposal?.documents).toEqual(first.proposal?.documents)
 
-    const hexC = 'c'.repeat(24)
+    const hexC = HEX_C
     const pageText = await readFile(join(root, `Wiki/pages/${targetId}.md`), 'utf8')
     const otherText = `${pageText}\n额外的提案正文\n`
     const batch: ChangeBatchRecord = {
@@ -1202,7 +1356,7 @@ describe('legacy migration decisions', () => {
 
   it('merges into a plain target, rejects invalid targets and reports target conflicts', async () => {
     const root = await readyRoot()
-    const hexA = 'a'.repeat(24)
+    const hexA = HEX_A
     await decideLegacyMigrationEntry(root, {
       content_sha256: HASH_A,
       destination: 'independent',
@@ -1233,7 +1387,7 @@ describe('legacy migration decisions', () => {
     await write(root, 'Wiki/pages/kp_plain.md', pageText(baseRecord('kp_plain', 'available', [evidence])))
     await write(root, 'Wiki/pages/kp_archived.md', pageText(baseRecord('kp_archived', 'archived', [evidence])))
     await write(root, 'Wiki/pages/kp_dupevidence.md', pageText(baseRecord('kp_dupevidence', 'available', [
-      { ...evidence, id: `ev_mig${'c'.repeat(24)}` },
+      { ...evidence, id: `ev_mig${HEX_C}` },
     ])))
 
     await expect(decideLegacyMigrationEntry(root, {
@@ -1267,7 +1421,7 @@ describe('legacy migration decisions', () => {
       original_records: [{ database: 'wb-c', kind: 'note', original_id: 'c1', tags: ['旧标签'] }],
       imported_at: NOW,
     })
-    expect(afterRecord.evidence.map(item => item.id)).toEqual(['ev_plain', `ev_mig${'c'.repeat(24)}`])
+    expect(afterRecord.evidence.map(item => item.id)).toEqual(['ev_plain', `ev_mig${HEX_C}`])
     expect(await readWikiProposal(root, merged.decision.proposal_id ?? '')).toBeDefined()
   })
 
@@ -1353,7 +1507,7 @@ describe('legacy migration decisions', () => {
       reopenable: false,
     })
 
-    const hexB = 'b'.repeat(24)
+    const hexB = HEX_B
     const again = await decideLegacyMigrationEntry(root, {
       content_sha256: HASH_B,
       destination: 'merge',
@@ -1391,7 +1545,7 @@ describe('legacy migration decisions', () => {
       decided_at: NOW,
     })
     const targetId = independent.decision.page_id ?? ''
-    const hexC = 'c'.repeat(24)
+    const hexC = HEX_C
     const merged = await decideLegacyMigrationEntry(root, {
       content_sha256: HASH_C,
       destination: 'merge',

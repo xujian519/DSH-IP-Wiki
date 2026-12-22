@@ -1,6 +1,7 @@
 /** Read-only inventory and archive extraction for the legacy workbench databases. */
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -199,6 +200,19 @@ async function writeCard(root: string, relativePath: string, content: string): P
 
 function sorted(values: readonly string[]): readonly string[] {
   return [...values].sort((left, right) => left < right ? -1 : left > right ? 1 : 0)
+}
+
+async function snapshotFiles(root: string): Promise<Record<string, string>> {
+  const result: Record<string, string> = {}
+  const visit = async (relativePath: string): Promise<void> => {
+    for (const entry of await readdir(join(root, relativePath), { withFileTypes: true })) {
+      const child = relativePath === '' ? entry.name : `${relativePath}/${entry.name}`
+      if (entry.isDirectory()) await visit(child)
+      else result[child] = digest(await readFile(join(root, child)))
+    }
+  }
+  await visit('')
+  return result
 }
 
 describe('legacy workbench migration inventory', () => {
@@ -596,6 +610,7 @@ status: "weird"
     await writeCard(root, 'cards/unknown/no-heading.md', '无标题正文。\n')
     await writeCard(root, 'cards/rule/notes.txt', 'ignored')
     const before = sorted(await readdir(root))
+    const beforeFiles = await snapshotFiles(root)
 
     const scan = scanLegacyMigration({
       cardLibraries: [{ name: ' card-library ', root: ` ${root} ` }],
@@ -712,6 +727,7 @@ status: "weird"
       { tag: '创造性', entry_count: 1 },
     ])
     expect(sorted(await readdir(root))).toEqual(before)
+    expect(await snapshotFiles(root)).toEqual(beforeFiles)
 
     const emptyRoot = await makeTemp()
     const emptyScan = scanLegacyMigration({ cardLibraries: [{ name: 'empty-cards', root: emptyRoot }] })
@@ -767,6 +783,7 @@ status: "confirmed"
   })
 
   it('checks linked source files read-only with bounded previews and safe path rules', async () => {
+    if (process.getuid?.() === 0) return
     const dir = await makeTemp()
     const db = join(dir, 'links.db')
     const note = join(dir, 'note.md')
@@ -867,6 +884,82 @@ status: "confirmed"
       await chmod(unreadableFile, 0o644)
     }
     expect(await readFile(unreadableFile, 'utf8')).toBe('secret')
+  })
+
+  it('reports unreadable card directories and files with their source', async () => {
+    if (process.getuid?.() === 0) return
+    const lockedDirRoot = await makeTemp()
+    await writeCard(lockedDirRoot, 'cards/rule/ok.md', '---\nid: "ok"\ntype: "rule"\ntitle: "可读"\n---\n\n正文。\n')
+    const lockedDir = join(lockedDirRoot, 'cards/rule')
+    await chmod(lockedDir, 0o000)
+    try {
+      expect(() => scanLegacyMigration({ cardLibraries: [{ name: 'locked-dir', root: lockedDirRoot }] }))
+        .toThrow(/卡片目录读取失败/u)
+    } finally {
+      await chmod(lockedDir, 0o755)
+    }
+
+    const lockedFileRoot = await makeTemp()
+    await writeCard(lockedFileRoot, 'cards/rule/hidden.md', '---\nid: "hidden"\ntype: "rule"\ntitle: "不可读"\n---\n\n正文。\n')
+    const lockedFile = join(lockedFileRoot, 'cards/rule/hidden.md')
+    await chmod(lockedFile, 0o000)
+    try {
+      expect(() => scanLegacyMigration({ cardLibraries: [{ name: 'locked-file', root: lockedFileRoot }] }))
+        .toThrow(/卡片文件读取失败：cards\/rule\/hidden\.md/u)
+    } finally {
+      await chmod(lockedFile, 0o644)
+    }
+  })
+
+  it('keeps WAL-mode source database bytes unchanged while a writer stays open', async () => {
+    const dir = await makeTemp()
+    const dbPath = join(dir, 'wal.db')
+    const writer = new DatabaseSync(dbPath)
+    try {
+      writer.exec('PRAGMA journal_mode = WAL')
+      createSchema(writer)
+      writer.prepare(`
+        INSERT INTO knowledge_entries (id, title, content_md, created_at, updated_at)
+        VALUES ('w1', 'WAL 条目', 'WAL 正文', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+      `).run()
+      const beforeDb = digest(await readFile(dbPath))
+      const walPath = `${dbPath}-wal`
+      const beforeWal = digest(await readFile(walPath))
+      const scan = scanLegacyMigration({ databases: [{ name: 'wal', path: dbPath }] })
+      expect(scan.inventory.entries.map(entry => entry.title)).toEqual(['WAL 条目'])
+      expect(digest(await readFile(dbPath))).toBe(beforeDb)
+      expect(digest(await readFile(walPath))).toBe(beforeWal)
+    } finally {
+      writer.close()
+    }
+  })
+
+  it('follows a symlinked source and treats a FIFO as not a regular file', async () => {
+    if (process.platform === 'win32') return
+    const dir = await makeTemp()
+    const target = join(dir, 'target.md')
+    const link = join(dir, 'link.md')
+    const fifo = join(dir, 'pipe.md')
+    await writeFile(target, 'symlink source', 'utf8')
+    await symlink(target, link)
+    execFileSync('mkfifo', [fifo])
+    const db = join(dir, 'links.db')
+    writeFixtureDatabase(db, {
+      entries: [
+        { id: 'link', title: 'Link', content_md: 'b1', file_link: link },
+        { id: 'fifo', title: 'Fifo', content_md: 'b2', file_link: fifo },
+      ],
+    })
+    const scan = scanLegacyMigration({ databases: [{ name: 'links', path: db }] })
+    const byId = new Map(scan.inventory.entries.map(entry => [entry.originals[0]?.id, entry.originals[0]?.file_link]))
+    expect(byId.get('link')?.status).toBe('present')
+    expect(byId.get('link')?.check?.status).toBe('ok')
+    expect(byId.get('link')?.check?.preview).toBe('symlink source')
+    expect(byId.get('fifo')).toEqual({
+      path: fifo,
+      status: 'present',
+      check: { status: 'not-file', size_bytes: null, sha256: null, preview: '', truncated: false },
+    })
   })
 
   it('handles an empty valid database and writes empty archive streams', async () => {

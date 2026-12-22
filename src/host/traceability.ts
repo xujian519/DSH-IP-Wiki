@@ -34,6 +34,17 @@ export interface TraceabilityProblem {
   readonly message: string
 }
 
+/** Per-read cache so one source's assets and extracted text are checked once. */
+export interface TraceabilityCache {
+  readonly assets: Map<string, Promise<AssetCheck>>
+  readonly texts: Map<string, Promise<readonly string[]>>
+}
+
+/** Build an empty cache for one snapshot read or commit preflight. */
+export function createTraceabilityCache(): TraceabilityCache {
+  return { assets: new Map(), texts: new Map() }
+}
+
 async function readRawFile(root: string, relativePath: string): Promise<Buffer | undefined> {
   const resolved = resolveInside(inside(root, 'Raw'), relativePath)
   if (resolved === undefined) return undefined
@@ -55,6 +66,7 @@ export async function findUnverifiedEvidence(
   root: string,
   manifests: ReadonlyMap<string, SourceManifestRecord>,
   record: KnowledgePageRecord | SourceSummaryRecord,
+  cache?: TraceabilityCache,
 ): Promise<TraceabilityProblem[]> {
   const problems: TraceabilityProblem[] = []
   for (const evidence of record.evidence) {
@@ -63,12 +75,12 @@ export async function findUnverifiedEvidence(
       problems.push({ evidenceId: evidence.id, sourceId: evidence.source_id, message: '证据指向的来源不存在' })
       continue
     }
-    const assets = await checkAssets(root, manifest)
+    const assets = await loadAssets(root, manifest, cache)
     if (!assets.ok) {
       problems.push({ evidenceId: evidence.id, sourceId: evidence.source_id, message: assets.problem })
       continue
     }
-    const quoteProblem = await checkQuote(root, manifest, evidence.quote, evidence.locator, assets.html)
+    const quoteProblem = await checkQuote(root, manifest, evidence.quote, evidence.locator, assets.html, cache)
     if (quoteProblem !== undefined) {
       problems.push({ evidenceId: evidence.id, sourceId: evidence.source_id, message: quoteProblem })
     }
@@ -95,6 +107,33 @@ async function checkAssets(root: string, manifest: SourceManifestRecord): Promis
     if (isHtmlMediaType(file.media_type)) html.push(bytes.toString('utf8'))
   }
   return { ok: true, html }
+}
+
+async function loadAssets(
+  root: string,
+  manifest: SourceManifestRecord,
+  cache?: TraceabilityCache,
+): Promise<AssetCheck> {
+  const cached = cache?.assets.get(manifest.id)
+  if (cached !== undefined) return cached
+  const pending = checkAssets(root, manifest)
+  cache?.assets.set(manifest.id, pending)
+  return pending
+}
+
+async function loadExtractedTexts(
+  root: string,
+  manifest: SourceManifestRecord,
+  cache?: TraceabilityCache,
+): Promise<readonly string[]> {
+  const cached = cache?.texts.get(manifest.id)
+  if (cached !== undefined) return cached
+  const pending = Promise.all((manifest.extracted_text ?? []).map(async (extracted) => {
+    const bytes = await readRawFile(root, extracted.path)
+    return bytes === undefined ? undefined : bytes.toString('utf8')
+  })).then(texts => texts.filter((text): text is string => text !== undefined))
+  cache?.texts.set(manifest.id, pending)
+  return pending
 }
 
 function matchHeading(line: string): { readonly level: number; readonly title: string } | undefined {
@@ -156,13 +195,10 @@ async function checkQuote(
   quote: string,
   locator: EvidenceLocator,
   htmlSnapshots: readonly string[],
+  cache?: TraceabilityCache,
 ): Promise<string | undefined> {
   const wanted = canonicalQuote(quote)
-  const texts: string[] = []
-  for (const extracted of manifest.extracted_text ?? []) {
-    const bytes = await readRawFile(root, extracted.path)
-    if (bytes !== undefined) texts.push(bytes.toString('utf8'))
-  }
+  const texts = await loadExtractedTexts(root, manifest, cache)
   let found = false
   let located = false
   for (const text of texts) {

@@ -70,6 +70,9 @@ const KIND_LABEL: Readonly<Record<WikiRecordKind, string>> = {
 /** Most preview lines one proposal view shows per body. */
 const MAX_BODY_LINES = 120
 
+/** Most out-of-scope candidates one search result renders into model text. */
+const MAX_RENDERED_CANDIDATES = 20
+
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   return value as Record<string, unknown>
@@ -228,7 +231,11 @@ function renderWikiSearch(result: WikiSearchResult): string {
     lines.push(`正式命中 ${String(result.hits.length)} 条：`, ...result.hits.map(renderSearchHit))
   }
   if (result.candidate_count > 0) {
-    lines.push(`范围外候选 ${String(result.candidate_count)} 条（状态或类型不在当前范围）：`, ...result.candidates.map(renderSearchHit))
+    const shown = result.candidates.slice(0, MAX_RENDERED_CANDIDATES)
+    lines.push(`范围外候选 ${String(result.candidate_count)} 条（状态或类型不在当前范围）：`, ...shown.map(renderSearchHit))
+    if (result.candidate_count > shown.length) {
+      lines.push(`其余 ${String(result.candidate_count - shown.length)} 条候选已省略；请用状态或类型筛选缩小范围。`)
+    }
   }
   lines.push('用 ip_wiki_v1_read(action="document", id="…") 读取命中文档。')
   return lines.join('\n')

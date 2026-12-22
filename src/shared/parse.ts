@@ -1412,11 +1412,12 @@ export function parseLegacyMigrationReview(value: unknown): LegacyMigrationRevie
 
 function parseLegacyEntry(value: unknown, what: string): LegacyMigrationEntry {
   const item = objectOf(value, what)
-  return {
+  const originals = arrayOf(item['originals']).map(parseLegacyOriginal)
+  const entry: LegacyMigrationEntry = {
     content_sha256: requiredText(item['content_sha256'], `${what} content_sha256`),
     title: textOr(item['title']),
     tags: textsOf(item['tags']),
-    originals: arrayOf(item['originals']).map(parseLegacyOriginal),
+    originals,
     flags: arrayOf(item['flags']).map(entry => oneOfValue(entry, LEGACY_FLAG_VALUES, `${what} flag`)),
     hit_count: numberOf(item['hit_count']) ?? 0,
     cited_count: numberOf(item['cited_count']) ?? 0,
@@ -1424,6 +1425,8 @@ function parseLegacyEntry(value: unknown, what: string): LegacyMigrationEntry {
     latest_updated_at: textOr(item['latest_updated_at']),
     review_state: oneOfValue(item['review_state'], LEGACY_REVIEW_STATE_VALUES, `${what} review_state`),
   }
+  if (entry.originals.length === 0) throw new Error(`${what} originals must not be empty`)
+  return entry
 }
 
 /**
@@ -1526,6 +1529,7 @@ export function parseWikiDocumentDetail(value: unknown): WikiDocumentDetail {
     document: {
       record: parseDocumentRecord(document['record']),
       body: textOr(document['body']),
+      ...optionalField('sha256', textOf(document['sha256'])),
     },
     relations: parseWikiRelations(item['relations']),
   }

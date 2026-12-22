@@ -18,8 +18,8 @@ import { confirmDraft, listDrafts, revertDraft, viewDraft, writeDraft } from '..
 import { listCards } from '../src/host/library'
 import { buildIndex, searchIndex } from '../src/host/retrieval'
 
-/** The library under measurement. */
-const LIBRARY = '/Users/xujian/projects/LLM-wiki-card'
+/** The library under measurement; override with DSH_IP_WIKI_LIBRARY. */
+const LIBRARY = process.env['DSH_IP_WIKI_LIBRARY'] ?? '/path/to/llm-wiki-card'
 
 /** Where the material texts extracted for this measurement live. */
 const MATERIALS = '/tmp/ip-wiki-p2'
@@ -42,7 +42,7 @@ const MATERIALS_UNDER_TEST: readonly Material[] = [
   {
     name: 'pdf',
     file: 'pdf-material.txt',
-    sourceRef: '/Users/xujian/Downloads/环糊精/基于傅里叶变换红外光谱技术快速测定磺丁基-β-环糊精钠的平均取代度_王晓锋.pdf',
+    sourceRef: '/path/to/materials/环糊精/磺丁基-β-环糊精钠取代度测定示例.pdf',
     classification: 'public',
     generatedBy: 'local-model',
     target: 'cards/rule/pdf-磺丁基环糊精取代度测定.md',
@@ -52,7 +52,7 @@ const MATERIALS_UNDER_TEST: readonly Material[] = [
   {
     name: 'image',
     file: 'image-material.txt',
-    sourceRef: '/Users/xujian/projects/dsh-annotator/docs/samples/raster-with-arrow.png',
+    sourceRef: '/path/to/materials/samples/raster-with-arrow.png',
     classification: 'client-material',
     generatedBy: 'local-model',
     target: 'cards/case/image-附图标注-滑套.md',

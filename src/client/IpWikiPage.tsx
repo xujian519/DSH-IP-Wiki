@@ -1487,20 +1487,33 @@ function CardLibraryPanel({ api, localeId, onShowWiki }: LibraryPanelProps & {
 
 /**
  * Render the library panel, switching between the legacy card library and the
- * v1 knowledge reader without changing either view's own state.
+ * v1 knowledge reader while keeping both mounted views' own state.
  * @param props - the injected host API and the active locale id.
  * @returns the panel.
  */
 export function LibraryPanel(props: LibraryPanelProps): ReactNode {
   const [mode, setMode] = useState<'cards' | 'wiki'>('cards')
-  if (mode === 'wiki') {
-    return (
-      <WikiLibraryPanel
-        api={props.api}
-        localeId={props.localeId}
-        onShowCards={() => { setMode('cards') }}
-      />
-    )
-  }
-  return <CardLibraryPanel {...props} onShowWiki={() => { setMode('wiki') }} />
+  const [wikiMounted, setWikiMounted] = useState(false)
+  return (
+    <>
+      <div style={{ display: mode === 'cards' ? 'contents' : 'none' }}>
+        <CardLibraryPanel
+          {...props}
+          onShowWiki={() => {
+            setWikiMounted(true)
+            setMode('wiki')
+          }}
+        />
+      </div>
+      {wikiMounted ? (
+        <div style={{ display: mode === 'wiki' ? 'contents' : 'none' }}>
+          <WikiLibraryPanel
+            api={props.api}
+            localeId={props.localeId}
+            onShowCards={() => { setMode('cards') }}
+          />
+        </div>
+      ) : null}
+    </>
+  )
 }

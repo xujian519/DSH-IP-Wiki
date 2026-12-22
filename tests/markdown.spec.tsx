@@ -139,6 +139,18 @@ describe('Markdown', () => {
     await view.unmount()
   })
 
+  it('keeps safe link schemes and renders script-capable links as text', async () => {
+    const view = await mount(
+      <Markdown text="[http](http://x.test) [https](https://x.test) [mail](mailto:a@b.co) [rel](./a.md) [hash](#x) [js](javascript:evil) [data](data:text/html,hi)" />,
+    )
+    expect(view.all('a').map(link => link.getAttribute('href'))).toEqual([
+      'http://x.test', 'https://x.test', 'mailto:a@b.co', './a.md', '#x',
+    ])
+    expect(view.all('a').every(link => link.getAttribute('rel') === 'noopener noreferrer')).toBe(true)
+    expect(view.all('span.iw-wikilink').map(span => span.textContent)).toEqual(['js', 'data'])
+    await view.unmount()
+  })
+
   it('renders an empty document as no blocks', async () => {
     const view = await mount(<Markdown text="" />)
     expect(view.container.textContent).toBe('')

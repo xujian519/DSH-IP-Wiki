@@ -66,4 +66,4 @@ Status: implemented
 
 - `pnpm run check`：typecheck、oxlint `--deny-warnings` 0 warning、**521 通过 / 7 跳过**、`src/**` 每文件四项 100%。
 - 删除的端到端证据在测试里走真实 socket（`tests/routes.spec.ts` 起真服务器）与真实磁盘（`tests/delete.spec.ts` 写真临时库），另有 `host-entry` 里经注册表的 handler 一路打到磁盘。
-- **未做**：真机视觉验收（[TECH_DEBT 里这条既有缺口](../../TECH_DEBT.md#无浏览器真机验证)）；本轮的删除**没有**在真库 1,137 张上演练过——它是永久操作，验收只走到临时库与真 socket。
+- **未做**：真机视觉验收（[TECH_DEBT 里这条既有缺口](../../TECH_DEBT.md#真机浏览器验证覆盖的是已记录链路其余交互仍靠-jsdom)）；本轮的删除**没有**在真库 1,137 张上演练过——它是永久操作，验收只走到临时库与真 socket。

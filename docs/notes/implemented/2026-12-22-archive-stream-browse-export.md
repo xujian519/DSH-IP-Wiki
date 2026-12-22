@@ -34,3 +34,5 @@ Status: implemented
 ## Consequences
 
 迁入复核现在可以直接在面板里分页浏览库内归档流、查看归一摘要与每一行的完整原始 JSON；`--library … --export-archive …` 可在不再打开源数据库的情况下按库内文件再导出一份与库内逐字节一致的归档副本。仍未做：模型辅助迁移建议、按需重读 `file_link` 来源文件、从导出目录重新导入归档、把完整卡片元数据写入页面 Schema、`independent` 与已确认合并撤销、跨 Host 进程文件锁（见 [TECH_DEBT.md](../../TECH_DEBT.md)）。
+
+2026-12-22 全面审阅加固后：归档分页路由的 `limit` 上限与文档一致为 100，归档清单校验文件集合、非负整数计数与 SHA-256，重复导入会核对并修复损坏的库内归档文件，读取兼容无尾换行 JSONL，`source_batch` 改为整份清单（排除扫描时间）的摘要；见[审阅加固修复](2026-12-22-review-hardening.md)。

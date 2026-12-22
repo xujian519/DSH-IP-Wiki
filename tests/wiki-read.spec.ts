@@ -411,6 +411,31 @@ describe('searching the v1 Wiki library', () => {
   })
 })
 
+describe('search result bounds', () => {
+  it('caps formal hits at fifty when no explicit limit is supplied', () => {
+    const base = fixture<KnowledgePageRecord>('knowledge-page.yaml')
+    const pages = Array.from({ length: 55 }, (_, index) => ({
+      ...base,
+      id: `kp_LIMIT${String(index)}`,
+      title: `命中 ${String(index)}`,
+      aliases: [],
+      tags: [],
+      relations: [],
+    }))
+    const library: WikiLibrary = {
+      snapshot: {
+        sourceManifests: [],
+        sourceSummaries: [],
+        knowledgePages: pages,
+        tagCatalog: { schema_version: 1, tags: [] },
+      },
+      documents: pages.map(record => ({ record, body: '' })),
+    }
+    const result = searchWikiDocuments(library, '命中')
+    expect(result.hits).toHaveLength(50)
+  })
+})
+
 describe('tags and relations over snapshots', () => {
   it('ignores unknown tag references and counts tagless pages without error', () => {
     const base = fixture<KnowledgePageRecord>('knowledge-page.yaml')

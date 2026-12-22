@@ -12,8 +12,8 @@
  * @module dsh-ip-wiki/host/legacy-migration
  */
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, readdirSync, readSync, statSync } from 'node:fs'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { URL, fileURLToPath } from 'node:url'
@@ -489,6 +489,7 @@ function withReadOnlyDatabase<T>(database: LegacyMigrationDatabase, run: (db: Da
     throw new LegacyMigrationError(`无法只读打开数据库：${(error as Error).message}`, database.name)
   }
   try {
+    db.exec('PRAGMA busy_timeout = 5000')
     return run(db)
   } finally {
     db.close()
@@ -504,7 +505,10 @@ function readRows<T>(
   try {
     return db.prepare(`SELECT ${columns.join(', ')} FROM ${table} ORDER BY id`).all() as unknown as T[]
   } catch (error) {
-    throw new LegacyMigrationError(`表 ${table} 读取失败：${(error as Error).message}`, database.name)
+    throw new LegacyMigrationError(
+      `表 ${table} 读取失败（若旧工作台正在写入，请先关闭旧工作台或复制数据库后再扫描）：${(error as Error).message}`,
+      database.name,
+    )
   }
 }
 
@@ -577,30 +581,51 @@ function binaryFileCheck(bytes: Buffer, sha256: string): LegacyFileLinkCheck {
   return { status: 'binary', size_bytes: bytes.byteLength, sha256, preview: '', truncated: false }
 }
 
+type FileLinkRead =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unreadable' }
+  | { readonly kind: 'not-file' }
+  | { readonly kind: 'too-large'; readonly size: number }
+  | { readonly kind: 'ok'; readonly bytes: Buffer }
+
+function readFileLinkBytes(resolved: string): FileLinkRead {
+  let fd: number
+  try {
+    fd = openSync(resolved, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { kind: 'missing' }
+    return { kind: 'unreadable' }
+  }
+  try {
+    const info = fstatSync(fd)
+    if (!info.isFile()) return { kind: 'not-file' }
+    const buffer = Buffer.alloc(LEGACY_FILE_LINK_READ_LIMIT_BYTES + 1)
+    let total = 0
+    while (total < buffer.length) {
+      const count = readSync(fd, buffer, total, buffer.length - total, null)
+      if (count === 0) break
+      total += count
+    }
+    if (total > LEGACY_FILE_LINK_READ_LIMIT_BYTES) {
+      return { kind: 'too-large', size: Math.max(info.size, total) }
+    }
+    return { kind: 'ok', bytes: buffer.subarray(0, total) }
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function fileLink(path: string | null): LegacyFileLink | null {
   if (path === null) return null
   const resolved = resolveFileLinkPath(path)
   if (resolved === null) return { path, status: 'missing', check: emptyFileCheck('invalid-path') }
-  let info: ReturnType<typeof statSync>
-  try {
-    info = statSync(resolved)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR') {
-      return { path, status: 'missing', check: emptyFileCheck('missing') }
-    }
-    return { path, status: 'present', check: emptyFileCheck('unreadable') }
-  }
-  if (!info.isFile()) return { path, status: 'present', check: emptyFileCheck('not-file') }
-  if (info.size > LEGACY_FILE_LINK_READ_LIMIT_BYTES) {
-    return { path, status: 'present', check: emptyFileCheck('too-large', info.size) }
-  }
-  let bytes: Buffer
-  try {
-    bytes = readFileSync(resolved)
-  } catch {
-    return { path, status: 'present', check: emptyFileCheck('unreadable') }
-  }
+  const read = readFileLinkBytes(resolved)
+  if (read.kind === 'missing') return { path, status: 'missing', check: emptyFileCheck('missing') }
+  if (read.kind === 'unreadable') return { path, status: 'present', check: emptyFileCheck('unreadable') }
+  if (read.kind === 'not-file') return { path, status: 'present', check: emptyFileCheck('not-file') }
+  if (read.kind === 'too-large') return { path, status: 'present', check: emptyFileCheck('too-large', read.size) }
+  const bytes = read.bytes
   const sha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}`
   if (bytes.includes(0)) return { path, status: 'present', check: binaryFileCheck(bytes, sha256) }
   let text: string
@@ -762,18 +787,19 @@ function cardHeading(body: string): string {
   return ''
 }
 
-function cardFilesUnder(dir: string): string[] {
+function cardFilesUnder(dir: string, sourceName: string): string[] {
   let entries
   try {
     entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw new LegacyMigrationError(`卡片目录读取失败：${(error as Error).message}`, sourceName)
   }
   const found: string[] = []
   for (const entry of entries) {
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
-      found.push(...cardFilesUnder(full))
+      found.push(...cardFilesUnder(full, sourceName))
       continue
     }
     if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) found.push(full)
@@ -788,9 +814,15 @@ function scanCardLibrary(
   const originals: ScannedOriginal[] = []
   const distinctContent = new Set<string>()
   const statusCounts: Record<string, number> = {}
-  for (const file of cardFilesUnder(join(library.root, 'cards'))) {
+  for (const file of cardFilesUnder(join(library.root, 'cards'), library.name)) {
     const relativePath = relative(library.root, file).split(sep).join('/')
-    const { fields, body: rawBody } = parseFrontmatter(readFileSync(file, 'utf8'))
+    let cardText: string
+    try {
+      cardText = readFileSync(file, 'utf8')
+    } catch (error) {
+      throw new LegacyMigrationError(`卡片文件读取失败：${relativePath}：${(error as Error).message}`, library.name)
+    }
+    const { fields, body: rawBody } = parseFrontmatter(cardText)
     const body = rawBody.replace(/^\r?\n/u, '')
     const rawType = textField(fields, 'type')
     const cardType = asCardType(rawType)
@@ -1026,7 +1058,10 @@ export async function writeLegacyMigrationArchive(
   ]
   const files: LegacyMigrationArchiveFile[] = []
   for (const item of contents) {
-    await writeFile(join(outDir, item.path), item.content, 'utf8')
+    const target = join(outDir, item.path)
+    const temporary = `${target}.tmp`
+    await writeFile(temporary, item.content, 'utf8')
+    await rename(temporary, target)
     files.push({
       path: item.path,
       bytes: Buffer.byteLength(item.content, 'utf8'),
@@ -1044,6 +1079,9 @@ export async function writeLegacyMigrationArchive(
       task_memories: scan.archive.task_memories.length,
     },
   }
-  await writeFile(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+  const manifestTarget = join(outDir, 'manifest.json')
+  const manifestTemporary = `${manifestTarget}.tmp`
+  await writeFile(manifestTemporary, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+  await rename(manifestTemporary, manifestTarget)
   return manifest
 }

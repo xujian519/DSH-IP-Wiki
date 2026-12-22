@@ -70,6 +70,7 @@ interface TagCatalogFixture {
 interface ChangeBatchFixture {
   status: string
   confirmed_at?: string
+  schema_snapshot?: string
   changes: Array<Record<string, unknown>>
 }
 
@@ -138,6 +139,18 @@ describe('durable record schema v1', () => {
     const page = loadFixture<KnowledgePageFixture>('knowledge-page.yaml')
     page.evidence = []
     expectRejected('knowledgePage', page, '/evidence|minItems|')
+  })
+
+  it('allows an empty evidence list only for draft records', () => {
+    const page = loadFixture<KnowledgePageFixture>('knowledge-page.yaml')
+    page.status = 'draft'
+    page.evidence = []
+    expect(validators['knowledgePage'](page), failureKeys(validators['knowledgePage']).join(', ')).toBe(true)
+
+    const summary = loadFixture<SourceSummaryFixture>('source-summary.yaml')
+    summary['status'] = 'draft'
+    summary.evidence = []
+    expect(validators['sourceSummary'](summary), failureKeys(validators['sourceSummary']).join(', ')).toBe(true)
   })
 
   it('rejects evidence without any location', () => {
@@ -231,8 +244,15 @@ describe('durable record schema v1', () => {
     const first = source.files[0]
     expect(first).toBeDefined()
     if (first === undefined) return
-    first.path = 'sources/src_01JABC/../../secret.pdf'
-    expectRejected('sourceManifest', source, '/files/0/path|pattern|')
+    for (const bad of [
+      'sources/src_01JABC/../../secret.pdf',
+      'sources\\..\\..\\secret.pdf',
+      '..\\..\\secret.pdf',
+      'C:\\Users\\private\\source.pdf',
+    ]) {
+      first.path = bad
+      expectRejected('sourceManifest', source, '/files/0/path|pattern|')
+    }
   })
 
   it('requires the supplied filename for file-origin material', () => {
@@ -275,6 +295,12 @@ describe('durable record schema v1', () => {
     const batch = loadFixture<ChangeBatchFixture>('change-batch.yaml')
     delete batch.confirmed_at
     expectRejected('changeBatch', batch, '/|required|confirmed_at')
+  })
+
+  it('requires the schema snapshot to be an exact file SHA-256', () => {
+    const batch = loadFixture<ChangeBatchFixture>('change-batch.yaml')
+    batch.schema_snapshot = 'schema-v1'
+    expectRejected('changeBatch', batch, '/schema_snapshot|pattern|')
   })
 
   it('rejects an unknown change risk instead of silently treating it as low risk', () => {

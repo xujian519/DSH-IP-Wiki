@@ -30,5 +30,5 @@ Status: implemented
 
 - 换来：扫树时能看见哪张卡有严重或警告；打开卡片后，芯片写出更严重的那一档的条数，点击进入门禁阅读器。另一档的条数在色点和芯片的 `title` 里。
 - 付出：有严重又有警告时，芯片正文不写警告条数。建议仍要进阅读器才看得见。库级问题不反映在任何树行上。
-- 未做：滚到该 path 的分组、建议上树、待确认清单和草稿队列的色点、Host 改动。真机视觉验收仍是[既有缺口](../../TECH_DEBT.md#无浏览器真机验证)。本轮证据是 jsdom（`tests/panel.spec.tsx`、`tests/client-parts.spec.tsx`）。
+- 未做：滚到该 path 的分组、建议上树、待确认清单和草稿队列的色点、Host 改动。真机视觉验收仍是[既有缺口](../../TECH_DEBT.md#真机浏览器验证覆盖的是已记录链路其余交互仍靠-jsdom)。本轮证据是 jsdom（`tests/panel.spec.tsx`、`tests/client-parts.spec.tsx`）。
 - 树行的状态 meta 与行 `title` 仍由[卡片树与状态条方案 A](2026-11-02-tree-status-scheme-a.md) 约束。阅读器其余头区仍由[卡片阅读器方案 A](2026-11-02-card-reader-scheme-a.md) 约束。
