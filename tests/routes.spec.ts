@@ -99,6 +99,14 @@ function routeDeps(root: string): RouteDeps {
       reopenMigration: async () => {
         throw 'wiki migration reopen exploded'
       },
+      inbox: async () => [],
+      inboxItem: async () => undefined,
+      importInbox: async () => {
+        throw 'wiki inbox import exploded'
+      },
+      setInboxStage: async () => {
+        throw 'wiki inbox stage exploded'
+      },
     },
   }
 }

@@ -41,6 +41,10 @@ import type {
   LegacyRecallUsage,
 } from '../host/legacy-migration'
 import type {
+  InboxItem,
+  WikiInboxDetail,
+} from '../host/wiki-inbox'
+import type {
   LegacyMigrationArchiveBrowseRow,
   LegacyMigrationArchivePage,
   LegacyMigrationArchiveSummary,
@@ -606,6 +610,7 @@ const LEGACY_WARNING_CODE_VALUES = ['invalid-tags', 'invalid-usage', 'invalid-ca
 const LEGACY_REVIEW_STATE_VALUES = ['pending'] as const
 const LEGACY_MIGRATION_ARCHIVE_STREAM_VALUES = ['drafts', 'recall_logs', 'task_memories'] as const
 const MIGRATION_DESTINATION_VALUES = ['independent', 'merge', 'history', 'defer'] as const
+const INBOX_STAGE_VALUES = ['received', 'discussing'] as const
 
 /** Read one enum value, failing when the payload names none this Client knows. */
 function oneOfValue<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
@@ -1515,6 +1520,66 @@ function parseDocumentRecord(value: unknown): KnowledgePageRecord | SourceSummar
   return type === 'knowledge_page'
     ? knowledgePageOf(value, 'wiki document record')
     : sourceSummaryOf(value, 'wiki document record')
+}
+
+function requiredNumber(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`dsh-ip-wiki: ${what} is missing`)
+  return value
+}
+
+function parseInboxItemValue(value: unknown, what: string): InboxItem {
+  const item = objectOf(value, what)
+  return {
+    schema_version: 1,
+    id: requiredText(item['id'], `${what} id`),
+    source_id: requiredText(item['source_id'], `${what} source_id`),
+    stage: oneOfValue(item['stage'], INBOX_STAGE_VALUES, `${what} stage`),
+    duplicate: item['duplicate'] === true,
+    title: requiredText(item['title'], `${what} title`),
+    source_type: oneOfValue(item['source_type'], SOURCE_TYPE_VALUES, `${what} source_type`),
+    confidentiality: oneOfValue(item['confidentiality'], CONFIDENTIALITY_VALUES, `${what} confidentiality`),
+    content_sha256: requiredText(item['content_sha256'], `${what} content_sha256`),
+    captured_at: requiredText(item['captured_at'], `${what} captured_at`),
+    imported_at: requiredText(item['imported_at'], `${what} imported_at`),
+    media_type: requiredText(item['media_type'], `${what} media_type`),
+    bytes: requiredNumber(item['bytes'], `${what} bytes`),
+    origin: parseOrigin(item['origin'], what),
+  }
+}
+
+/**
+ * Read one material inbox item payload.
+ * @param value - the parsed JSON body.
+ * @returns the inbox item.
+ */
+export function parseWikiInboxItem(value: unknown): InboxItem {
+  return parseInboxItemValue(value, 'wiki inbox item')
+}
+
+/**
+ * Read the material inbox list payload.
+ * @param value - the parsed JSON body carrying `items`.
+ * @returns the inbox items.
+ */
+export function parseWikiInboxItems(value: unknown): InboxItem[] {
+  const item = objectOf(value, 'wiki inbox list')
+  return arrayOf(item['items']).map((entry, index) => (
+    parseInboxItemValue(entry, `wiki inbox[${String(index)}]`)
+  ))
+}
+
+/**
+ * Read one material inbox item detail with its Raw source and original text.
+ * @param value - the parsed JSON body carrying `item`, `source` and `content`.
+ * @returns the inbox item, source manifest and original text.
+ */
+export function parseWikiInboxDetail(value: unknown): WikiInboxDetail {
+  const item = objectOf(value, 'wiki inbox detail')
+  return {
+    item: parseInboxItemValue(item['item'], 'wiki inbox detail item'),
+    source: parseSourceManifest(item['source'], 0),
+    content: requiredText(item['content'], 'wiki inbox detail content'),
+  }
 }
 
 /**

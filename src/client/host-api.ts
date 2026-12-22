@@ -29,6 +29,12 @@ import type {
   WikiTagSummary,
 } from '../host/wiki-read'
 import type {
+  InboxItem,
+  InboxStage,
+  WikiInboxDetail,
+  WikiInboxMaterialRequest,
+} from '../host/wiki-inbox'
+import type {
   LegacyMigrationArchivePage,
   LegacyMigrationArchiveStream,
   LegacyMigrationDecisionRequest,
@@ -56,6 +62,9 @@ import {
   SEARCH_STATUS_URL,
   STATUS_URL,
   TREE_URL,
+  WIKI_INBOX_MATERIAL_URL,
+  WIKI_INBOX_STAGE_URL,
+  WIKI_INBOX_URL,
   WIKI_MIGRATION_DECIDE_URL,
   WIKI_MIGRATION_REOPEN_URL,
   WIKI_MIGRATION_URL,
@@ -75,6 +84,7 @@ import {
   reportUrl,
   searchUrl,
   wikiDocumentUrl,
+  wikiInboxItemUrl,
   wikiMigrationArchiveUrl,
   wikiMigrationEntryUrl,
   wikiPagesUrl,
@@ -104,6 +114,9 @@ import {
   parseSearchStatus,
   parseStatus,
   parseWikiDocumentDetail,
+  parseWikiInboxDetail,
+  parseWikiInboxItem,
+  parseWikiInboxItems,
   parseWikiPages,
   parseWikiProposal,
   parseWikiProposalList,
@@ -287,6 +300,27 @@ export interface HostApi {
    * @returns the reopen time and whether a pending proposal was rejected.
    */
   reopenWikiMigration(request: LegacyMigrationReopenRequest): Promise<LegacyMigrationReopenResult>
+  /** Read material inbox items, newest import first. */
+  fetchWikiInbox(): Promise<InboxItem[]>
+  /**
+   * Read one inbox item with its Raw source manifest and original text.
+   * @param id - the inbox item id.
+   * @returns the current item, source manifest and content.
+   */
+  fetchWikiInboxItem(id: string): Promise<WikiInboxDetail>
+  /**
+   * Import one text or Markdown material into Raw and append its inbox item.
+   * @param request - material metadata, text and origin.
+   * @returns the new inbox item.
+   */
+  addWikiInboxMaterial(request: WikiInboxMaterialRequest): Promise<InboxItem>
+  /**
+   * Move one inbox item between processing stages.
+   * @param id - the inbox item id.
+   * @param stage - the target stage.
+   * @returns the updated item.
+   */
+  setWikiInboxStage(id: string, stage: InboxStage): Promise<InboxItem>
 }
 
 /** The error message a failed response carries, when it carries one. */
@@ -447,6 +481,18 @@ export function createHostApi(fetcher: Fetcher): HostApi {
     },
     async reopenWikiMigration(request) {
       return parseLegacyMigrationReopenResult(await send(WIKI_MIGRATION_REOPEN_URL, request))
+    },
+    async fetchWikiInbox() {
+      return parseWikiInboxItems(await get(WIKI_INBOX_URL))
+    },
+    async fetchWikiInboxItem(id) {
+      return parseWikiInboxDetail(await get(wikiInboxItemUrl(id)))
+    },
+    async addWikiInboxMaterial(request) {
+      return parseWikiInboxItem(await send(WIKI_INBOX_MATERIAL_URL, request))
+    },
+    async setWikiInboxStage(id, stage) {
+      return parseWikiInboxItem(await send(WIKI_INBOX_STAGE_URL, { id, stage }))
     },
   }
 }

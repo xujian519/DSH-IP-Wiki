@@ -34,6 +34,7 @@ import { rebuildIndex } from './host/index-file'
 import { asTier, readLintReport, type LintTier } from './host/lint'
 import { ipWikiTools, type ToolRegistryLike } from './host/tools'
 import { ipWikiV1Tools } from './host/wiki-tools'
+import * as wikiInbox from './host/wiki-inbox'
 import * as wikiMigration from './host/wiki-migration'
 import * as wikiRead from './host/wiki-read'
 import * as wikiStore from './host/wiki-store'
@@ -103,6 +104,20 @@ export {
   type WikiTagSummary,
   type WikiMergedTagSummary,
 } from './host/wiki-read'
+export {
+  INBOX_ORIGIN_KINDS,
+  INBOX_STAGES,
+  MAX_INBOX_MATERIAL_BYTES,
+  WikiInboxError,
+  importWikiInboxMaterial,
+  listWikiInboxItems,
+  readWikiInboxItem,
+  setWikiInboxStage,
+  type InboxItem,
+  type WikiInboxDetail,
+  type WikiInboxMaterialRequest,
+  type WikiInboxStageRequest,
+} from './host/wiki-inbox'
 export {
   WikiMigrationError,
   decideLegacyMigrationEntry,
@@ -266,6 +281,10 @@ export function apply(ctx: Context, config: Config = {}): void {
           migrationArchive: (stream, options) => wikiMigration.readLegacyMigrationArchivePage(root, stream, options),
           decideMigration: (request) => wikiMigration.decideLegacyMigrationEntry(root, request),
           reopenMigration: (request) => wikiMigration.reopenLegacyMigrationEntry(root, request),
+          inbox: () => wikiInbox.listWikiInboxItems(root),
+          inboxItem: (id) => wikiInbox.readWikiInboxItem(root, id),
+          importInbox: (request) => wikiInbox.importWikiInboxMaterial(root, request),
+          setInboxStage: (request) => wikiInbox.setWikiInboxStage(root, request),
         },
       }),
     }),

@@ -1,0 +1,38 @@
+# Note: 材料收件箱入口与不可变 Raw 写入
+
+Status: implemented
+
+## Problem
+
+v1 知识库的 `Raw → 讨论 → 提案 → 确认` 链路只有后半段：`ip_wiki_v1_propose` 能生成待确认批次，批次提交和阅读器也能工作，但新文章、判决或决定无法从面板进入 `Raw`，知识增长只能依赖旧工作台迁入。设计基线要求人在首页「整理一份材料」后，由统一 Inbox 接收材料、识别来源与重复项，并在讨论前保持原始材料不可变；直接沿用旧 `cards/` 草稿入口或让面板直接写 `Wiki/` 都会绕过 Raw 与确认边界。
+
+## Decision
+
+新增 [`src/host/wiki-inbox.ts`](../../../src/host/wiki-inbox.ts) 提供材料进入闭环，边界只到让原文进入不可变 Raw 与收件箱运行态：
+
+- 导入文本或 Markdown 材料时，按正文精确 UTF-8 字节 SHA-256 派生 `src_inb<24 hex>` 与 `as_inb<24 hex>`；写 `Raw/sources/<source_id>/assets/original.txt|md`、`extracted/content.txt` 与 `source.yaml`（`schema_version: 1`、`source_type`、`title`、`captured_at`、`confidentiality`、`origin`、`files`、`extracted_text: raw-text`）。写入前经 `validateRecord('sourceManifest', …)`，文件已存在且字节不同则拒绝覆盖，部分缺失的同内容文件补齐；同一正文再次导入复用现有 Raw 来源，只追加一条 `duplicate: true` 的收件箱记录。
+- 收件箱运行态保存在 `.dsh-ip-wiki/inbox/<inb_id>.json`，只存 `source_id`、`stage`（`received` / `discussing`）、`duplicate`、`imported_at` 与当次 `origin`；列表标题、类型、保密、字节与哈希从 Raw `source.yaml` 读取。读取严格校验记录与来源清单，原文详情再核对资产字节数与 SHA-256；`source.yaml`、资产缺失或篡改都明确报错。
+- 支持三种来源：粘贴原文（`origin.kind: clip`，链接可选）、本地文本/Markdown 文件（`file` + `supplied_name`，按后缀定 `text/plain` / `text/markdown`，拒绝路径分隔符与其他后缀）、网页原文快照 + 链接（`url`，只接受 http/https，暂不自动抓取网页）。材料正文上限 2 MiB，空白标题/正文拒绝，`captured_at` 可显式传入并规范为 ISO 时间。
+- 来源清单 Schema 的 `origin` 规则改为仅 `url` 必填 `url`，`clip` 可省略链接以容纳粘贴原文；`file` 仍必填 `supplied_name`。现有 `allOf` 门禁补正例。
+- 新增受守卫的 `/wiki/*` 路由（[`wire.ts`](../../../src/shared/wire.ts)、[`routes.ts`](../../../src/host/routes.ts)、[`index.ts`](../../../src/index.ts)）：GET `/wiki/inbox`（列表，按导入时间倒序、同时间按 id）、GET `/wiki/inbox/item?id=`（详情，缺失 404）；POST `/wiki/inbox/material`（沿用 10 MiB 请求体上限，字段级校验，枚举与 `origin.kind` 在此拒绝非法值）、POST `/wiki/inbox/stage`（`received` / `discussing`）。**没有**新增前缀、守卫头、配置字段或运行时依赖。
+- [`src/shared/parse.ts`](../../../src/shared/parse.ts) 新增 `parseWikiInboxItem()` / `parseWikiInboxItems()` / `parseWikiInboxDetail()`，[`src/client/host-api.ts`](../../../src/client/host-api.ts) 新增四个对应方法；[`src/client/WikiPanel.tsx`](../../../src/client/WikiPanel.tsx) 的首页增加「整理一份材料 / 选择材料」入口，侧栏增加「收件箱」，收件箱视图提供材料表单（标题、材料类型、保密等级、来源方式、链接/文本文件/原文）、材料列表（类型、保密、阶段、来源、重复芯片）、详情元数据与原文展示，以及「开始整理」把条目从 `received` 标为 `discussing`；读取失败、导入校验失败与阶段更新失败均在对应区域提示，列表可手动刷新，通知可关闭。
+- 标题、材料类型、保密等级、来源方式、原文与状态文案中英文同步在 [`locales.ts`](../../../src/client/locales.ts)，窄屏换行与原文滚动样式在 [`styles.ts`](../../../src/client/styles.ts)。
+
+边界：本期只完成材料进入 Raw、收件箱浏览与阶段标记；不自动抓取网页、不解析 PDF/Word、不删除或作废收件箱记录，也尚未把「开始整理」接到真实 DSH 讨论会话或材料工作区；智能体仍通过既有 `ip_wiki_v1_propose` 等工具基于 Raw 来源生成提案。上述缺口记在 [TECH_DEBT.md](../../TECH_DEBT.md)。
+
+测试：`tests/wiki-inbox.spec.ts` 覆盖三种来源、去重与排序、Raw 文件校验、缺失/篡改、损坏记录、阶段更新与错误分支；`tests/wiki-routes.spec.ts` 覆盖新路由的守卫、方法与 400/404；`tests/wiki-parse.spec.ts`、`tests/host-api.spec.ts`、`tests/wiki-panel.spec.tsx`、`tests/host-entry.spec.ts` 与 `tests/gates/data-model-schema.spec.ts` 覆盖解析、请求、面板、真实入口接线与 `clip` Schema 正例。2026-12-22 另在独立临时 harness 用 `ego-browser` 走真实 HTTP 路由与临时库验收：首页「选择材料」进入收件箱，空态与表单校验（标题/网页链接），网页原文快照 + 链接导入，重复粘贴导入产生「同正文重复」芯片且复用同一 Raw 来源，本地 Markdown 文件导入（`note.md`、`text/markdown`、原文回显），「开始整理」把条目从「待整理」改为「整理中」并刷新后保持，以及 390×844 视口 `docScroll=390`、收件箱与正文区 `scrollWidth === clientWidth` 无横向溢出；临时库磁盘核对 `Raw/sources/src_inb…/` 的 `source.yaml`、资产、抽取文本与三条收件箱记录均符合预期。
+
+## Alternatives considered
+
+- **在面板里直接写 `Wiki/` 页面或复用旧 `cards/` 草稿** —— 会绕过不可变 Raw 与待确认提案层，旧卡片目录也已声明只读过渡；新资料必须先进入 Raw，再由讨论与提案决定 Wiki 更新；落选。
+- **把收件箱条目摘要全部存进 `.dsh-ip-wiki/inbox/`** —— 标题/来源/类型可从 Raw 清单派生，重复保存会形成两份会漂移的事实；运行态文件只存阶段与当次导入来源，展示字段读 Raw 清单；落选。
+- **用随机 ID 作为 `source_id` 并在导入时查重** —— 重试与并发导入需要扫描全部来源；按正文哈希派生确定性 ID 使同内容导入天然幂等且可核对；落选。
+- **同一正文重复导入时改写 Raw 清单的来源信息** —— Raw 来源进入后不可变；重复导入只新增收件箱来源记录并标记 `duplicate`；落选。
+- **在 Host 里直接抓取网页链接或解析 PDF/Word** —— 需要联网抓取、HTML 抽取与文档解析依赖，安全边界与降级规则尚未确定；先接受粘贴报文快照与本地文本/Markdown 文件，链接仅作为来源元数据；落选。
+- **把「开始整理」做成内置模拟聊天或自动生成提案** —— 设计基线要求复用真实 DSH 会话与讨论后再生成批次；本期只在面板标记阶段，讨论会话接入留待下一批；落选。
+
+## Consequences
+
+面板现在可以把新文本材料放入不可变 Raw，按内容哈希识别重复并追加来源记录，在收件箱里查看原文、核对来源标识与哈希并把条目标为整理中；导入的 `source.yaml` 通过同一份 JSON Schema，可被快照读取与后续证据追溯核对使用。Raw 从此有两类合法写入入口（迁入独立页/合并与收件箱材料），两者都保持来源文件不可变且不直接改 `Wiki/`。
+
+代价与边界：收件箱目前只接受文本/Markdown/粘贴原文，网页需要用户提供原文快照，PDF/Word 仍需先转文本；收件箱条目没有删除/撤回接口，运行态记录被删后 Raw 仍保留；尚未接入真实 DSH 讨论会话与材料工作区，模型辅助整理与提案生成仍依赖智能体工具调用；没有自动语义查重，重复只按正文精确哈希识别。

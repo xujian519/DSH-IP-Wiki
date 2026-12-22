@@ -21,6 +21,10 @@ import {
   GUARD_HEADER,
   ROUTE_PREFIX,
   WIKI_DOCUMENT_PATH,
+  WIKI_INBOX_ITEM_PATH,
+  WIKI_INBOX_MATERIAL_PATH,
+  WIKI_INBOX_PATH,
+  WIKI_INBOX_STAGE_PATH,
   WIKI_MIGRATION_ARCHIVE_PATH,
   WIKI_MIGRATION_DECIDE_PATH,
   WIKI_MIGRATION_REOPEN_PATH,
@@ -40,7 +44,14 @@ import {
   WIKI_TAG_UPDATE_PATH,
   WIKI_TAGS_PATH,
 } from '../shared/wire'
-import type { BatchDecision, ChangeBatchRecord, ModelSnapshot, PageStatus } from './data-model'
+import type {
+  BatchDecision,
+  ChangeBatchRecord,
+  Confidentiality,
+  ModelSnapshot,
+  PageStatus,
+  SourceType,
+} from './data-model'
 import type { CardDraft, ConfirmResult, DraftView, RevertResult } from './drafts'
 import type { IndexBuildResult } from './index-file'
 import { asTier, type LintReport, type LintTier } from './lint'
@@ -68,6 +79,14 @@ import {
   type LegacyMigrationReopenResult,
   type LegacyMigrationReview,
 } from './wiki-migration'
+import {
+  INBOX_ORIGIN_KINDS,
+  INBOX_STAGES,
+  type InboxItem,
+  type WikiInboxDetail,
+  type WikiInboxMaterialRequest,
+  type WikiInboxStageRequest,
+} from './wiki-inbox'
 import { WikiStoreValidationError } from './wiki-store'
 import type {
   BatchCommitResult,
@@ -150,6 +169,14 @@ export interface WikiRouteDeps {
   decideMigration(request: LegacyMigrationDecisionRequest): Promise<LegacyMigrationDecisionResult>
   /** Undo one recorded legacy migration destination. */
   reopenMigration(request: LegacyMigrationReopenRequest): Promise<LegacyMigrationReopenResult>
+  /** Material inbox items, newest import first. */
+  inbox(): Promise<InboxItem[]>
+  /** One material inbox item with its Raw source and original text, or `undefined` when absent. */
+  inboxItem(id: string): Promise<WikiInboxDetail | undefined>
+  /** Import one material into Raw and append its inbox item. */
+  importInbox(request: WikiInboxMaterialRequest): Promise<InboxItem>
+  /** Move one inbox item between processing stages. */
+  setInboxStage(request: WikiInboxStageRequest): Promise<InboxItem>
 }
 
 /** What the routes need from the plugin. */
@@ -285,6 +312,10 @@ function decisionsField(value: unknown): readonly BatchDecision[] | undefined {
 
 const WIKI_STATUSES: readonly PageStatus[] = ['draft', 'available', 'needs_review', 'superseded', 'archived']
 const WIKI_KINDS: readonly WikiRecordKind[] = ['knowledge_page', 'source_summary']
+const WIKI_SOURCE_TYPES: readonly SourceType[] = [
+  'article', 'judgment', 'decision', 'statute', 'guideline', 'review', 'note', 'webpage', 'other',
+]
+const WIKI_CONFIDENTIALITIES: readonly Confidentiality[] = ['public', 'internal', 'confidential']
 const MIGRATION_DESTINATIONS = ['independent', 'merge', 'history', 'defer'] as const
 
 function listQueryValue(params: URLSearchParams, key: string): string[] | undefined {
@@ -528,6 +559,84 @@ export function createHandler(deps: RouteDeps): (req: IncomingMessage, res: Serv
           return
         }
         sendJson(res, 200, detail)
+        return
+      } catch (cause) {
+        sendWikiError(res, cause)
+        return
+      }
+    }
+    if (route === WIKI_INBOX_PATH || route === WIKI_INBOX_ITEM_PATH) {
+      if (!requireMethod(req, res, 'GET')) return
+      try {
+        if (route === WIKI_INBOX_PATH) {
+          sendJson(res, 200, { items: await deps.wiki.inbox() })
+          return
+        }
+        const id = url.searchParams.get(WIKI_QUERY.id) ?? ''
+        const detail = await deps.wiki.inboxItem(id)
+        if (detail === undefined) {
+          sendJson(res, 404, { error: `no inbox item ${id}` })
+          return
+        }
+        sendJson(res, 200, detail)
+        return
+      } catch (cause) {
+        sendWikiError(res, cause)
+        return
+      }
+    }
+    if (route === WIKI_INBOX_MATERIAL_PATH) {
+      if (!requireMethod(req, res, 'POST')) return
+      try {
+        const body = await readBody(req, MAX_WIKI_BODY_BYTES)
+        const originRecord = objectField(body['origin'], 'origin')
+        const originKind = queryEnum(
+          stringField(originRecord['kind'], 'origin.kind'),
+          INBOX_ORIGIN_KINDS,
+          'origin.kind',
+        )
+        const suppliedName = originRecord['supplied_name'] === undefined
+          ? undefined
+          : stringField(originRecord['supplied_name'], 'origin.supplied_name')
+        const link = originRecord['url'] === undefined
+          ? undefined
+          : stringField(originRecord['url'], 'origin.url')
+        const capturedAt = body['captured_at'] === undefined
+          ? undefined
+          : stringField(body['captured_at'], 'captured_at')
+        sendJson(res, 200, await deps.wiki.importInbox({
+          title: stringField(body['title'], 'title'),
+          source_type: queryEnum(stringField(body['source_type'], 'source_type'), WIKI_SOURCE_TYPES, 'source_type'),
+          confidentiality: queryEnum(
+            stringField(body['confidentiality'], 'confidentiality'),
+            WIKI_CONFIDENTIALITIES,
+            'confidentiality',
+          ),
+          text: stringField(body['text'], 'text'),
+          origin: {
+            kind: originKind,
+            ...(suppliedName === undefined ? {} : { supplied_name: suppliedName }),
+            ...(link === undefined ? {} : { url: link }),
+          },
+          ...(capturedAt === undefined ? {} : { captured_at: capturedAt }),
+        }))
+        return
+      } catch (cause) {
+        sendWikiError(res, cause)
+        return
+      }
+    }
+    if (route === WIKI_INBOX_STAGE_PATH) {
+      if (!requireMethod(req, res, 'POST')) return
+      try {
+        const body = await readBody(req)
+        const id = idOf(body)
+        if (id === undefined) {
+          sendJson(res, 400, { error: 'id is required' })
+          return
+        }
+        const stage = queryEnum(stringField(body['stage'], 'stage'), INBOX_STAGES, 'stage')
+        sendJson(res, 200, await deps.wiki.setInboxStage({ id, stage }))
         return
       } catch (cause) {
         sendWikiError(res, cause)

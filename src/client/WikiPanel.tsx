@@ -25,9 +25,12 @@ import type {
   Confidentiality,
   EvidenceRole,
   KnowledgePageRecord,
+  OriginKind,
   PageStatus,
   RelationType,
+  SourceOriginRecord,
   SourceSummaryRecord,
+  SourceType,
 } from '../host/data-model'
 import type {
   LegacyFileLink,
@@ -49,6 +52,12 @@ import type {
   WikiTagMergeSuggestion,
   WikiTagSummary,
 } from '../host/wiki-read'
+import type {
+  InboxItem,
+  InboxStage,
+  WikiInboxDetail,
+  WikiInboxMaterialRequest,
+} from '../host/wiki-inbox'
 import type {
   LegacyMigrationArchivePage,
   LegacyMigrationArchiveStream,
@@ -131,6 +140,34 @@ const CONFIDENTIALITY_LABELS: Readonly<Record<Confidentiality, MessageKey>> = {
   internal: 'wikiConfInternal',
   confidential: 'wikiConfConfidential',
 }
+
+const SOURCE_TYPE_LABELS: Readonly<Record<SourceType, MessageKey>> = {
+  article: 'wikiInboxSourceTypeArticle',
+  judgment: 'wikiInboxSourceTypeJudgment',
+  decision: 'wikiInboxSourceTypeDecision',
+  statute: 'wikiInboxSourceTypeStatute',
+  guideline: 'wikiInboxSourceTypeGuideline',
+  review: 'wikiInboxSourceTypeReview',
+  note: 'wikiInboxSourceTypeNote',
+  webpage: 'wikiInboxSourceTypeWebpage',
+  other: 'wikiInboxSourceTypeOther',
+}
+
+const ORIGIN_KIND_LABELS: Readonly<Record<OriginKind, MessageKey>> = {
+  file: 'wikiInboxOriginFile',
+  url: 'wikiInboxOriginUrl',
+  clip: 'wikiInboxOriginClip',
+  review_export: 'wikiInboxOriginReview',
+}
+
+const INBOX_STAGE_LABELS: Readonly<Record<InboxStage, MessageKey>> = {
+  received: 'wikiInboxStageReceived',
+  discussing: 'wikiInboxStageDiscussing',
+}
+
+type InboxOriginMode = 'clip' | 'file' | 'url'
+
+const INBOX_ORIGIN_MODES: readonly InboxOriginMode[] = ['clip', 'file', 'url']
 
 const ACTION_LABELS: Readonly<Record<ChangeBatchRecord['changes'][number]['action'], MessageKey>> = {
   create: 'wikiChangeCreate',
@@ -766,6 +803,7 @@ type Selection =
   | { readonly kind: 'tagCompare'; readonly compare: TagCenterCompareState }
   | { readonly kind: 'tagEdit'; readonly tagId: string }
   | { readonly kind: 'migration' }
+  | { readonly kind: 'inbox' }
 
 /** Tag center views that share the sidebar's active highlight and empty-reader handling. */
 type TagSelection = Extract<Selection, { readonly kind: 'tagCenter' | 'tagCompare' | 'tagEdit' }>
@@ -789,6 +827,351 @@ export interface WikiLibraryPanelProps {
 /** The message one failure renders as. */
 function describe(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
+}
+
+/** Label one source origin for display in the inbox list and detail. */
+function inboxOriginText(origin: SourceOriginRecord, t: Messages): string {
+  const label = t[ORIGIN_KIND_LABELS[origin.kind]]
+  const detail = origin.kind === 'file' ? origin.supplied_name : origin.url
+  return detail === undefined ? label : `${label} · ${detail}`
+}
+
+/** Material Inbox: import text materials into Raw and browse their original text. */
+function InboxReader({ api, t }: { readonly api: HostApi; readonly t: Messages }): ReactNode {
+  const [items, setItems] = useState<readonly InboxItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadingError, setLoadingError] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<WikiInboxDetail | null>(null)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const [title, setTitle] = useState('')
+  const [sourceType, setSourceType] = useState<SourceType>('article')
+  const [confidentiality, setConfidentiality] = useState<Confidentiality>('internal')
+  const [originMode, setOriginMode] = useState<InboxOriginMode>('clip')
+  const [url, setUrl] = useState('')
+  const [text, setText] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [reloadToken, setReloadToken] = useState(0)
+  const listSeqRef = useRef(0)
+  const detailSeqRef = useRef(0)
+
+  useEffect(() => {
+    const seq = ++listSeqRef.current
+    setLoading(true)
+    void (async () => {
+      try {
+        const next = await api.fetchWikiInbox()
+        whenCurrent(listSeqRef, seq, () => {
+          setItems(next)
+          setLoadingError(null)
+        })
+      } catch (cause) {
+        whenCurrent(listSeqRef, seq, () => { setLoadingError(describe(cause)) })
+      } finally {
+        whenCurrent(listSeqRef, seq, () => { setLoading(false) })
+      }
+    })()
+  }, [api, reloadToken])
+
+  useEffect(() => {
+    const seq = ++detailSeqRef.current
+    if (selectedId === null) {
+      setDetail(null)
+      setDetailError(null)
+      return
+    }
+    setDetail(null)
+    setDetailError(null)
+    void (async () => {
+      try {
+        const next = await api.fetchWikiInboxItem(selectedId)
+        whenCurrent(detailSeqRef, seq, () => { setDetail(next) })
+      } catch (cause) {
+        whenCurrent(detailSeqRef, seq, () => { setDetailError(describe(cause)) })
+      }
+    })()
+  }, [api, selectedId, reloadToken])
+
+  const submitMaterial = useCallback(async (): Promise<void> => {
+    setNotice(null)
+    setFormError(null)
+    const trimmedTitle = title.trim()
+    if (trimmedTitle === '') {
+      setFormError(t.wikiInboxTitleRequired)
+      return
+    }
+    const trimmedUrl = url.trim()
+    if (originMode === 'url' && trimmedUrl === '') {
+      setFormError(t.wikiInboxUrlRequired)
+      return
+    }
+    if (originMode === 'file' && fileName === '') {
+      setFormError(t.wikiInboxFileRequired)
+      return
+    }
+    if (text.trim() === '') {
+      setFormError(t.wikiInboxTextRequired)
+      return
+    }
+    const origin: WikiInboxMaterialRequest['origin'] = originMode === 'file'
+      ? { kind: 'file', supplied_name: fileName }
+      : originMode === 'url'
+        ? { kind: 'url', url: trimmedUrl }
+        : { kind: 'clip' }
+    setBusy(true)
+    try {
+      const item = await api.addWikiInboxMaterial({
+        title: trimmedTitle,
+        source_type: sourceType,
+        confidentiality,
+        text,
+        origin,
+      })
+      setNotice(item.duplicate ? t.wikiInboxNoticeDuplicate : t.wikiInboxNoticeImported)
+      setTitle('')
+      setUrl('')
+      setText('')
+      setFileName('')
+      setSelectedId(item.id)
+      setReloadToken(previous => previous + 1)
+    } catch (cause) {
+      setFormError(describe(cause))
+    } finally {
+      setBusy(false)
+    }
+  }, [api, confidentiality, fileName, originMode, sourceType, t, text, title, url])
+
+  const startOrganizing = useCallback(async (id: string): Promise<void> => {
+    setBusy(true)
+    setNotice(null)
+    setDetailError(null)
+    try {
+      await api.setWikiInboxStage(id, 'discussing')
+      setNotice(t.wikiInboxNoticeDiscussing)
+      setReloadToken(previous => previous + 1)
+    } catch (cause) {
+      setDetailError(describe(cause))
+    } finally {
+      setBusy(false)
+    }
+  }, [api, t])
+
+  return (
+    <div className="iw-wiki-inbox">
+      <h2 className="iw-read-title">{t.wikiInbox}</h2>
+      {notice === null ? null : (
+        <div className="iw-head iw-banner" role="status">
+          <span className="iw-chip iw-chip-ok">{notice}</span>
+          <span className="iw-spacer" />
+          <button type="button" className="iw-btn iw-btn-quiet" onClick={() => { setNotice(null) }}>
+            {t.dismiss}
+          </button>
+        </div>
+      )}
+      <section className="iw-wiki-inbox-form">
+        <h3>{t.wikiInboxAdd}</h3>
+        <label className="iw-wiki-inbox-field">
+          <span>{t.wikiInboxTitleLabel}</span>
+          <input
+            className="iw-input"
+            aria-label={t.wikiInboxTitleLabel}
+            value={title}
+            onChange={(event) => { setTitle(event.target.value) }}
+          />
+        </label>
+        <label className="iw-wiki-inbox-field">
+          <span>{t.wikiInboxSourceTypeLabel}</span>
+          <select
+            className="iw-input"
+            aria-label={t.wikiInboxSourceTypeLabel}
+            value={sourceType}
+            onChange={(event) => { setSourceType(event.target.value as SourceType) }}
+          >
+            {(Object.keys(SOURCE_TYPE_LABELS) as SourceType[]).map(entry => (
+              <option key={entry} value={entry}>{t[SOURCE_TYPE_LABELS[entry]]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="iw-wiki-inbox-field">
+          <span>{t.wikiConfidentiality}</span>
+          <select
+            className="iw-input"
+            aria-label={t.wikiConfidentiality}
+            value={confidentiality}
+            onChange={(event) => { setConfidentiality(event.target.value as Confidentiality) }}
+          >
+            {(Object.keys(CONFIDENTIALITY_LABELS) as Confidentiality[]).map(entry => (
+              <option key={entry} value={entry}>{t[CONFIDENTIALITY_LABELS[entry]]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="iw-wiki-inbox-field">
+          <span>{t.wikiInboxOriginLabel}</span>
+          <select
+            className="iw-input"
+            aria-label={t.wikiInboxOriginLabel}
+            value={originMode}
+            onChange={(event) => { setOriginMode(event.target.value as InboxOriginMode) }}
+          >
+            {INBOX_ORIGIN_MODES.map(entry => (
+              <option key={entry} value={entry}>{t[ORIGIN_KIND_LABELS[entry]]}</option>
+            ))}
+          </select>
+        </label>
+        {originMode === 'url' ? (
+          <>
+            <label className="iw-wiki-inbox-field">
+              <span>{t.wikiInboxUrlLabel}</span>
+              <input
+                className="iw-input"
+                type="url"
+                aria-label={t.wikiInboxUrlLabel}
+                placeholder={t.wikiInboxUrlPlaceholder}
+                value={url}
+                onChange={(event) => { setUrl(event.target.value) }}
+              />
+            </label>
+            <span className="iw-hint">{t.wikiInboxUrlHint}</span>
+          </>
+        ) : null}
+        {originMode === 'file' ? (
+          <label className="iw-wiki-inbox-field">
+            <span>{t.wikiInboxFileLabel}</span>
+            <input
+              type="file"
+              accept=".txt,.md,.markdown,text/plain,text/markdown"
+              aria-label={t.wikiInboxFileLabel}
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file === undefined) return
+                setFileName(file.name)
+                void file.text().then(
+                  (content) => { setText(content) },
+                  (cause: unknown) => { setFormError(describe(cause)) },
+                )
+              }}
+            />
+            {fileName === '' ? null : <span className="iw-row-meta">{fileName}</span>}
+          </label>
+        ) : null}
+        <label className="iw-wiki-inbox-field">
+          <span>{t.wikiInboxTextLabel}</span>
+          <textarea
+            className="iw-input iw-wiki-inbox-text"
+            aria-label={t.wikiInboxTextLabel}
+            placeholder={t.wikiInboxTextPlaceholder}
+            value={text}
+            onChange={(event) => { setText(event.target.value) }}
+          />
+        </label>
+        {formError === null ? null : (
+          <div className="iw-error" role="alert">
+            <span className="iw-error-text">{formError}</span>
+          </div>
+        )}
+        <div className="iw-actions">
+          <button
+            type="button"
+            className="iw-btn iw-btn-primary"
+            disabled={busy}
+            onClick={() => { void submitMaterial() }}
+          >
+            {t.wikiInboxSubmit}
+          </button>
+        </div>
+      </section>
+      <section>
+        <div className="iw-section-title iw-wiki-section-head">
+          <span>{`${t.wikiInboxItems}（${String(items.length)}）`}</span>
+          <button
+            type="button"
+            className="iw-btn iw-btn-quiet"
+            onClick={() => { setReloadToken(previous => previous + 1) }}
+          >
+            {t.refresh}
+          </button>
+        </div>
+        {loadingError !== null ? (
+          <div className="iw-error" role="alert">
+            <span className="iw-error-text">{loadingError}</span>
+            <button
+              type="button"
+              className="iw-btn"
+              onClick={() => { setReloadToken(previous => previous + 1) }}
+            >
+              {t.retry}
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="iw-hint">{t.loading}</div>
+        ) : items.length === 0 ? (
+          <div className="iw-empty">{t.wikiInboxEmpty}</div>
+        ) : (
+          <div className="iw-wiki-inbox-list">
+            {items.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className={selectedId === item.id
+                  ? 'iw-row iw-wiki-inbox-item iw-row-selected'
+                  : 'iw-row iw-wiki-inbox-item'}
+                onClick={() => { setSelectedId(item.id) }}
+              >
+                <span className="iw-row-title">{item.title}</span>
+                <span className="iw-row-meta">
+                  {[t[SOURCE_TYPE_LABELS[item.source_type]], t[CONFIDENTIALITY_LABELS[item.confidentiality]], t[INBOX_STAGE_LABELS[item.stage]], inboxOriginText(item.origin, t), item.imported_at].join(' · ')}
+                </span>
+                {item.duplicate ? <span className="iw-chip iw-chip-warn">{t.wikiInboxDuplicate}</span> : null}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+      {selectedId === null ? (
+        <div className="iw-hint">{t.wikiInboxPick}</div>
+      ) : detailError !== null ? (
+        <div className="iw-error" role="alert">
+          <span className="iw-error-text">{detailError}</span>
+        </div>
+      ) : detail === null ? (
+        <div className="iw-hint">{t.loading}</div>
+      ) : (
+        <article className="iw-wiki-inbox-detail">
+          <h3>{detail.item.title}</h3>
+          <div className="iw-wiki-inbox-meta">
+            <span className="iw-chip">{`${t.wikiInboxSourceId}：${detail.item.source_id}`}</span>
+            <span className="iw-chip">{t[SOURCE_TYPE_LABELS[detail.item.source_type]]}</span>
+            <span className="iw-chip">{t[CONFIDENTIALITY_LABELS[detail.item.confidentiality]]}</span>
+            <span className="iw-chip">{t[INBOX_STAGE_LABELS[detail.item.stage]]}</span>
+            <span className="iw-chip">{inboxOriginText(detail.item.origin, t)}</span>
+            <span className="iw-chip">{`${t.wikiInboxImportedAt}：${detail.item.imported_at}`}</span>
+            <span className="iw-chip">{`${t.wikiInboxCapturedAt}：${detail.item.captured_at}`}</span>
+            <span className="iw-chip">{`${t.wikiInboxBytes}：${String(detail.item.bytes)}`}</span>
+            <span className="iw-chip">{`${t.wikiInboxSha}：${detail.item.content_sha256}`}</span>
+          </div>
+          {detail.item.stage === 'received' ? (
+            <div className="iw-actions">
+              <button
+                type="button"
+                className="iw-btn iw-btn-primary"
+                disabled={busy}
+                onClick={() => { void startOrganizing(detail.item.id) }}
+              >
+                {t.wikiInboxStart}
+              </button>
+            </div>
+          ) : (
+            <p className="iw-hint">{t.wikiInboxDiscussingHint}</p>
+          )}
+          <h4>{t.wikiInboxOriginal}</h4>
+          <pre className="iw-wiki-inbox-content">{detail.content}</pre>
+        </article>
+      )}
+    </div>
+  )
 }
 
 /** One labelled chip. */
@@ -1620,7 +2003,18 @@ function TagCenterCompare({ pair, suggestion, t, busy, onBack, onCreateMerge }: 
 }
 
 /** The home view: continue reading, pinned tags, recent topics and pending batches. */
-function WikiHomeReader({ recent, tags, pinned, proposals, t, onContinue, onOpenTag, onOpenTagCenter, onOpenProposal }: {
+function WikiHomeReader({
+  recent,
+  tags,
+  pinned,
+  proposals,
+  t,
+  onContinue,
+  onOpenTag,
+  onOpenTagCenter,
+  onOpenProposal,
+  onOpenInbox,
+}: {
   readonly recent: readonly RecentDocument[]
   readonly tags: readonly WikiTagSummary[]
   readonly pinned: readonly string[]
@@ -1630,6 +2024,7 @@ function WikiHomeReader({ recent, tags, pinned, proposals, t, onContinue, onOpen
   readonly onOpenTag: (tagId: string) => void
   readonly onOpenTagCenter: () => void
   readonly onOpenProposal: (id: string) => void
+  readonly onOpenInbox: () => void
 }): ReactNode {
   const latest = recent[0]
   const otherRecent = recent.slice(1, HOME_RECENT_LIMIT + 1)
@@ -1686,6 +2081,15 @@ function WikiHomeReader({ recent, tags, pinned, proposals, t, onContinue, onOpen
             </div>
           </div>
         )}
+      </section>
+      <section className="iw-wiki-home-section">
+        <div className="iw-section-title">{t.wikiInboxHomeTitle}</div>
+        <p className="iw-hint">{t.wikiInboxHomeHint}</p>
+        <div className="iw-actions">
+          <button type="button" className="iw-btn iw-btn-primary" onClick={onOpenInbox}>
+            {t.wikiInboxHomeAction}
+          </button>
+        </div>
       </section>
       <section className="iw-wiki-home-section">
         <div className="iw-section-title iw-wiki-section-head">
@@ -1914,7 +2318,7 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
       clearError('selection')
       return
     }
-    if (selection.kind === 'migration') {
+    if (selection.kind === 'migration' || selection.kind === 'inbox') {
       setDetail(null)
       setProposalView(null)
       setProposalBases({})
@@ -2110,6 +2514,14 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
     setProposalView(null)
     setProposalBases({})
     setSelection({ kind: 'migration' })
+  }, [])
+
+  const openInbox = useCallback((): void => {
+    setReaderLoading(false)
+    setDetail(null)
+    setProposalView(null)
+    setProposalBases({})
+    setSelection({ kind: 'inbox' })
   }, [])
 
   const handleMigrationDecided = useCallback((text: string): void => {
@@ -2318,6 +2730,15 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
               >
                 <span className="iw-row-title">{t.wikiMigration}</span>
               </button>
+              <button
+                type="button"
+                className={selection?.kind === 'inbox'
+                  ? 'iw-row iw-row-line iw-row-flat iw-row-selected'
+                  : 'iw-row iw-row-line iw-row-flat'}
+                onClick={openInbox}
+              >
+                <span className="iw-row-title">{t.wikiInbox}</span>
+              </button>
             </section>
             {proposals.length === 0 ? null : (
               <section className="iw-section">
@@ -2470,7 +2891,10 @@ export function WikiLibraryPanel({ api, localeId, onShowCards }: WikiLibraryPane
               onOpenTag={openPinnedTag}
               onOpenTagCenter={openTagCenter}
               onOpenProposal={openProposal}
+              onOpenInbox={openInbox}
             />
+          ) : selection.kind === 'inbox' ? (
+            <InboxReader api={api} t={t} />
           ) : selection.kind === 'migration' ? (
             <MigrationReview
               api={api}

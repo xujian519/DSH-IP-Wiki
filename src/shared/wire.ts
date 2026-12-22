@@ -128,6 +128,18 @@ export const WIKI_SEARCH_PATH = '/wiki/search'
 /** Route suffix for reading one v1 Wiki document and its relations. */
 export const WIKI_DOCUMENT_PATH = '/wiki/document'
 
+/** Route suffix for listing material inbox items. */
+export const WIKI_INBOX_PATH = '/wiki/inbox'
+
+/** Route suffix for reading one material inbox item with its Raw source. */
+export const WIKI_INBOX_ITEM_PATH = '/wiki/inbox/item'
+
+/** Route suffix for importing one material into the inbox. */
+export const WIKI_INBOX_MATERIAL_PATH = '/wiki/inbox/material'
+
+/** Route suffix for moving one inbox item between processing stages. */
+export const WIKI_INBOX_STAGE_PATH = '/wiki/inbox/stage'
+
 /** Route suffix for reading the legacy migration review overview. */
 export const WIKI_MIGRATION_PATH = '/wiki/migration'
 
@@ -195,6 +207,15 @@ export const WIKI_SEARCH_URL = `${ROUTE_PREFIX}${WIKI_SEARCH_PATH}`
 /** Absolute URL of the v1 Wiki document read route. */
 export const WIKI_DOCUMENT_URL = `${ROUTE_PREFIX}${WIKI_DOCUMENT_PATH}`
 
+/** Absolute URL of the material inbox list route. */
+export const WIKI_INBOX_URL = `${ROUTE_PREFIX}${WIKI_INBOX_PATH}`
+
+/** Absolute URL of the material inbox import route. */
+export const WIKI_INBOX_MATERIAL_URL = `${ROUTE_PREFIX}${WIKI_INBOX_MATERIAL_PATH}`
+
+/** Absolute URL of the material inbox stage route. */
+export const WIKI_INBOX_STAGE_URL = `${ROUTE_PREFIX}${WIKI_INBOX_STAGE_PATH}`
+
 /** Absolute URL of the legacy migration review overview route. */
 export const WIKI_MIGRATION_URL = `${ROUTE_PREFIX}${WIKI_MIGRATION_PATH}`
 
@@ -226,6 +247,15 @@ export function wikiProposalUrl(id: string): string {
  */
 export function wikiDocumentUrl(id: string): string {
   return `${WIKI_DOCUMENT_URL}?id=${encodeURIComponent(id)}`
+}
+
+/**
+ * Absolute URL of one material inbox item detail read.
+ * @param id - the inbox item id.
+ * @returns the URL to fetch.
+ */
+export function wikiInboxItemUrl(id: string): string {
+  return `${ROUTE_PREFIX}${WIKI_INBOX_ITEM_PATH}?${WIKI_QUERY.id}=${encodeURIComponent(id)}`
 }
 
 /**

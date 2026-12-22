@@ -372,6 +372,18 @@ function stubApi(options: {
     async reopenWikiMigration() {
       throw new Error('unused in panel tests')
     },
+    async fetchWikiInbox() {
+      throw new Error('unused in panel tests')
+    },
+    async fetchWikiInboxItem() {
+      throw new Error('unused in panel tests')
+    },
+    async addWikiInboxMaterial() {
+      throw new Error('unused in panel tests')
+    },
+    async setWikiInboxStage() {
+      throw new Error('unused in panel tests')
+    },
   }
 }
 

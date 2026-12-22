@@ -267,6 +267,12 @@ describe('durable record schema v1', () => {
     expectRejected('sourceManifest', source, '/origin|required|url')
   })
 
+  it('allows pasted clip material without a source link', () => {
+    const source = loadFixture<SourceManifestFixture>('source-manifest.yaml')
+    source.origin = { kind: 'clip' }
+    expect(validators['sourceManifest'](source), failureKeys(validators['sourceManifest']).join(', ')).toBe(true)
+  })
+
   it('rejects a source summary without its source identity', () => {
     const summary = loadFixture<SourceSummaryFixture>('source-summary.yaml')
     delete summary.source_id

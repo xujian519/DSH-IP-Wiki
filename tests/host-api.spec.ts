@@ -7,6 +7,9 @@ import {
   GUARD_HEADER,
   INDEX_REBUILD_URL,
   ROUTE_PREFIX,
+  WIKI_INBOX_MATERIAL_URL,
+  WIKI_INBOX_STAGE_URL,
+  WIKI_INBOX_URL,
   WIKI_MIGRATION_DECIDE_URL,
   WIKI_MIGRATION_REOPEN_URL,
   WIKI_MIGRATION_URL,
@@ -27,6 +30,7 @@ import {
   reportUrl,
   searchUrl,
   wikiDocumentUrl,
+  wikiInboxItemUrl,
   wikiMigrationArchiveUrl,
   wikiMigrationEntryUrl,
   wikiPagesUrl,
@@ -645,6 +649,82 @@ describe('createHostApi', () => {
       url: WIKI_MIGRATION_REOPEN_URL,
       method: 'POST',
       body: JSON.stringify({ content_sha256: hash }),
+    })
+  })
+
+  it('reads inbox items, imports a material and stages an item', async () => {
+    const hash = `sha256:${'c'.repeat(64)}`
+    const inbox = {
+      schema_version: 1,
+      id: 'inb_0123456789abcdef0123456789abcdef',
+      source_id: 'src_inb0123456789abcdef0123456789abcdef',
+      stage: 'received',
+      duplicate: false,
+      title: '判决',
+      source_type: 'judgment',
+      confidentiality: 'internal',
+      content_sha256: hash,
+      captured_at: '2026-12-22T08:00:00.000Z',
+      imported_at: '2026-12-22T08:00:00.000Z',
+      media_type: 'text/plain',
+      bytes: 12,
+      origin: { kind: 'clip' },
+    }
+    const source = {
+      schema_version: 1,
+      id: inbox.source_id,
+      source_type: 'judgment',
+      title: '判决',
+      captured_at: inbox.captured_at,
+      confidentiality: 'internal',
+      origin: { kind: 'clip' },
+      files: [{
+        asset_id: 'as_inb0123456789abcdef0123456789abcdef',
+        path: `sources/${inbox.source_id}/assets/original.txt`,
+        media_type: 'text/plain',
+        bytes: 12,
+        sha256: hash,
+      }],
+      extracted_text: [{
+        path: `sources/${inbox.source_id}/extracted/content.txt`,
+        extractor: 'raw-text',
+        extractor_version: '1',
+      }],
+    }
+    const detail = { item: inbox, source, content: '判决正文' }
+    const request = {
+      title: '判决',
+      source_type: 'judgment' as const,
+      confidentiality: 'internal' as const,
+      text: '判决正文',
+      origin: { kind: 'clip' as const },
+    }
+    const stub = stubFetcher({
+      [WIKI_INBOX_URL]: { ok: true, status: 200, body: { items: [inbox] } },
+      [wikiInboxItemUrl(inbox.id)]: { ok: true, status: 200, body: detail },
+      [WIKI_INBOX_MATERIAL_URL]: { ok: true, status: 200, body: inbox },
+      [WIKI_INBOX_STAGE_URL]: { ok: true, status: 200, body: { ...inbox, stage: 'discussing' } },
+    })
+    const api = createHostApi(stub.fetcher)
+    await expect(api.fetchWikiInbox()).resolves.toEqual([inbox])
+    await expect(api.fetchWikiInboxItem(inbox.id)).resolves.toEqual(detail)
+    await expect(api.addWikiInboxMaterial(request)).resolves.toEqual(inbox)
+    await expect(api.setWikiInboxStage(inbox.id, 'discussing')).resolves.toEqual({ ...inbox, stage: 'discussing' })
+    expect(stub.calls.map(call => call.url)).toEqual([
+      WIKI_INBOX_URL,
+      wikiInboxItemUrl(inbox.id),
+      WIKI_INBOX_MATERIAL_URL,
+      WIKI_INBOX_STAGE_URL,
+    ])
+    expect(stub.requests[2]).toEqual({
+      url: WIKI_INBOX_MATERIAL_URL,
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+    expect(stub.requests[3]).toEqual({
+      url: WIKI_INBOX_STAGE_URL,
+      method: 'POST',
+      body: JSON.stringify({ id: inbox.id, stage: 'discussing' }),
     })
   })
 

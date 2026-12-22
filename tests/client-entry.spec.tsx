@@ -108,12 +108,12 @@ describe('apply', () => {
     const injected = (injector as () => { api: HostApi; localeId: string })()
     expect(injected.localeId).toBe('en-US')
     expect(Object.keys(injected.api).sort()).toEqual([
-      'confirmDraft', 'confirmWikiProposal', 'createWikiTagMerge', 'createWikiTagUnmerge', 'createWikiTagUpdate',
+      'addWikiInboxMaterial', 'confirmDraft', 'confirmWikiProposal', 'createWikiTagMerge', 'createWikiTagUnmerge', 'createWikiTagUpdate',
       'decideWikiMigration', 'deleteCard', 'discardDraft', 'fetchCard',
       'fetchDraft', 'fetchDrafts', 'fetchLint', 'fetchReport', 'fetchReports', 'fetchSearch', 'fetchSearchStatus',
-      'fetchStatus', 'fetchTree', 'fetchWikiDocument', 'fetchWikiMigration', 'fetchWikiMigrationArchive', 'fetchWikiMigrationEntry', 'fetchWikiPages', 'fetchWikiProposal', 'fetchWikiProposals',
+      'fetchStatus', 'fetchTree', 'fetchWikiDocument', 'fetchWikiInbox', 'fetchWikiInboxItem', 'fetchWikiMigration', 'fetchWikiMigrationArchive', 'fetchWikiMigrationEntry', 'fetchWikiPages', 'fetchWikiProposal', 'fetchWikiProposals',
       'fetchWikiSearch', 'fetchWikiSnapshot', 'fetchWikiTagCenter', 'fetchWikiTags', 'rebuildIndex',
-      'rejectWikiProposal', 'reopenWikiMigration', 'revertDraft',
+      'rejectWikiProposal', 'reopenWikiMigration', 'revertDraft', 'setWikiInboxStage',
     ])
   })
 

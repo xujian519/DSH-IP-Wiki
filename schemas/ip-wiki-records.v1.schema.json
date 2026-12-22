@@ -115,7 +115,7 @@
           }
         },
         {
-          "if": { "properties": { "kind": { "enum": ["url", "clip"] } }, "required": ["kind"] },
+          "if": { "properties": { "kind": { "const": "url" } }, "required": ["kind"] },
           "then": {
             "required": ["url"],
             "properties": { "url": { "type": "string", "format": "uri" } }

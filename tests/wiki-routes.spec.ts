@@ -26,6 +26,12 @@ import {
   wikiTagSummaries,
 } from '../src/host/wiki-read'
 import {
+  importWikiInboxMaterial,
+  listWikiInboxItems,
+  readWikiInboxItem,
+  setWikiInboxStage,
+} from '../src/host/wiki-inbox'
+import {
   decideLegacyMigrationEntry,
   importLegacyMigrationArchive,
   importLegacyMigrationInventory,
@@ -50,6 +56,10 @@ import {
   GUARD_HEADER,
   ROUTE_PREFIX,
   WIKI_DOCUMENT_PATH,
+  WIKI_INBOX_ITEM_PATH,
+  WIKI_INBOX_MATERIAL_PATH,
+  WIKI_INBOX_PATH,
+  WIKI_INBOX_STAGE_PATH,
   WIKI_MIGRATION_ARCHIVE_PATH,
   WIKI_MIGRATION_DECIDE_PATH,
   WIKI_MIGRATION_ENTRY_PATH,
@@ -201,6 +211,10 @@ function wikiDeps(root: string, overrides: Partial<WikiRouteDeps> = {}): WikiRou
     migrationArchive: (stream, options) => readLegacyMigrationArchivePage(root, stream, options),
     decideMigration: request => decideLegacyMigrationEntry(root, request),
     reopenMigration: request => reopenLegacyMigrationEntry(root, request),
+    inbox: () => listWikiInboxItems(root),
+    inboxItem: id => readWikiInboxItem(root, id),
+    importInbox: request => importWikiInboxMaterial(root, request),
+    setInboxStage: request => setWikiInboxStage(root, request),
     ...overrides,
   }
 }
@@ -1221,5 +1235,180 @@ describe('the v1 wiki proposal write routes', () => {
     }))
     expect(await request(brokenArchiveBase, `${archivePath}?stream=drafts`))
       .toEqual({ status: 400, body: { error: '归档流读取失败' } })
+  })
+})
+
+describe('the v1 wiki inbox routes', () => {
+  it('imports, lists, reads and stages an inbox material over HTTP', async () => {
+    const { root } = await setupWiki()
+    const base = await startServer(routeDeps(root))
+    expect(await request(base, urlFor(WIKI_INBOX_PATH))).toEqual({ status: 200, body: { items: [] } })
+
+    const imported = await request(base, urlFor(WIKI_INBOX_MATERIAL_PATH), {
+      method: 'POST',
+      body: {
+        title: '粘贴判决',
+        source_type: 'judgment',
+        confidentiality: 'internal',
+        text: '判决正文第一段。',
+        origin: { kind: 'clip' },
+      },
+    })
+    expect(imported.status).toBe(200)
+    const item = imported.body as {
+      id: string
+      source_id: string
+      title: string
+      stage: string
+      duplicate: boolean
+      origin: Record<string, unknown>
+    }
+    expect(item).toMatchObject({
+      title: '粘贴判决',
+      stage: 'received',
+      duplicate: false,
+      origin: { kind: 'clip' },
+    })
+    expect(item.source_id).toMatch(/^src_inb[0-9a-f]{24}$/u)
+    expect(await readFile(join(root, 'Raw', 'sources', item.source_id, 'assets', 'original.txt'), 'utf8'))
+      .toBe('判决正文第一段。')
+
+    const fileImport = await request(base, urlFor(WIKI_INBOX_MATERIAL_PATH), {
+      method: 'POST',
+      body: {
+        title: '文本文件材料',
+        source_type: 'article',
+        confidentiality: 'public',
+        text: '文本文件正文。',
+        origin: { kind: 'file', supplied_name: 'note.txt' },
+        captured_at: '2026-12-22T16:00:00+08:00',
+      },
+    })
+    expect(fileImport.status).toBe(200)
+    expect((fileImport.body as { origin: Record<string, unknown> }).origin)
+      .toEqual({ kind: 'file', supplied_name: 'note.txt' })
+
+    const urlImport = await request(base, urlFor(WIKI_INBOX_MATERIAL_PATH), {
+      method: 'POST',
+      body: {
+        title: '网页材料',
+        source_type: 'webpage',
+        confidentiality: 'internal',
+        text: '网页原文快照。',
+        origin: { kind: 'url', url: 'https://example.com/a' },
+        captured_at: '2026-12-22T16:00:00+08:00',
+      },
+    })
+    expect(urlImport.status).toBe(200)
+    expect((urlImport.body as { origin: Record<string, unknown> }).origin)
+      .toEqual({ kind: 'url', url: 'https://example.com/a' })
+
+    const list = await request(base, urlFor(WIKI_INBOX_PATH))
+    expect(list.status).toBe(200)
+    expect((list.body as { items: unknown[] }).items).toHaveLength(3)
+
+    const detailPath = `${urlFor(WIKI_INBOX_ITEM_PATH)}?id=${encodeURIComponent(item.id)}`
+    const detail = await request(base, detailPath)
+    expect(detail.status).toBe(200)
+    expect(detail.body).toMatchObject({
+      item: { id: item.id, title: '粘贴判决', stage: 'received' },
+      content: '判决正文第一段。',
+      source: { id: item.source_id, title: '粘贴判决' },
+    })
+
+    const stagePath = urlFor(WIKI_INBOX_STAGE_PATH)
+    const staged = await request(base, stagePath, {
+      method: 'POST',
+      body: { id: item.id, stage: 'discussing' },
+    })
+    expect(staged.status).toBe(200)
+    expect((staged.body as { stage: string }).stage).toBe('discussing')
+    expect((await request(base, detailPath)).body).toMatchObject({ item: { stage: 'discussing' } })
+
+    expect(await request(base, `${urlFor(WIKI_INBOX_ITEM_PATH)}?id=missing`)).toEqual({
+      status: 404,
+      body: { error: 'no inbox item missing' },
+    })
+    expect(await request(base, urlFor(WIKI_INBOX_ITEM_PATH))).toEqual({
+      status: 404,
+      body: { error: 'no inbox item ' },
+    })
+  })
+
+  it('explains malformed inbox requests and rejects unsupported methods', async () => {
+    const { root } = await setupWiki()
+    const base = await startServer(routeDeps(root))
+    const materialPath = urlFor(WIKI_INBOX_MATERIAL_PATH)
+    const stagePath = urlFor(WIKI_INBOX_STAGE_PATH)
+
+    expect(await request(base, urlFor(WIKI_INBOX_PATH), { method: 'POST' })).toEqual({
+      status: 405,
+      body: { error: 'POST is not allowed on this route; GET is' },
+    })
+    expect(await request(base, urlFor(WIKI_INBOX_ITEM_PATH), { method: 'POST' })).toEqual({
+      status: 405,
+      body: { error: 'POST is not allowed on this route; GET is' },
+    })
+    expect((await request(base, materialPath)).status).toBe(405)
+    expect((await request(base, stagePath)).status).toBe(405)
+
+    const baseBody = {
+      title: '标题',
+      source_type: 'article',
+      confidentiality: 'internal',
+      text: '正文。',
+      origin: { kind: 'clip' },
+    }
+    expect(await request(base, materialPath, { method: 'POST', body: { ...baseBody, origin: [] } }))
+      .toEqual({ status: 400, body: { error: 'origin must be a JSON object' } })
+    expect(await request(base, materialPath, { method: 'POST', body: { ...baseBody, title: 2 } }))
+      .toEqual({ status: 400, body: { error: 'title must be a string' } })
+    expect(await request(base, materialPath, { method: 'POST', body: { ...baseBody, source_type: 'bogus' } }))
+      .toEqual({ status: 400, body: { error: 'source_type contains unknown value bogus' } })
+    expect(await request(base, materialPath, { method: 'POST', body: { ...baseBody, confidentiality: 'secret' } }))
+      .toEqual({ status: 400, body: { error: 'confidentiality contains unknown value secret' } })
+    expect(await request(base, materialPath, { method: 'POST', body: { ...baseBody, text: 2 } }))
+      .toEqual({ status: 400, body: { error: 'text must be a string' } })
+    expect(await request(base, materialPath, { method: 'POST', body: { ...baseBody, origin: { kind: 'review_export' } } }))
+      .toEqual({ status: 400, body: { error: 'origin.kind contains unknown value review_export' } })
+    expect(await request(base, materialPath, {
+      method: 'POST',
+      body: { ...baseBody, origin: { kind: 'file', supplied_name: 2 } },
+    })).toEqual({ status: 400, body: { error: 'origin.supplied_name must be a string' } })
+    expect(await request(base, materialPath, {
+      method: 'POST',
+      body: { ...baseBody, origin: { kind: 'url', url: 2 } },
+    })).toEqual({ status: 400, body: { error: 'origin.url must be a string' } })
+    expect(await request(base, materialPath, {
+      method: 'POST',
+      body: { ...baseBody, captured_at: 2 },
+    })).toEqual({ status: 400, body: { error: 'captured_at must be a string' } })
+    expect(await request(base, materialPath, {
+      method: 'POST',
+      body: { ...baseBody, title: ' ' },
+    })).toEqual({ status: 400, body: { error: '材料标题不能为空' } })
+
+    expect(await request(base, stagePath, { method: 'POST', body: {} }))
+      .toEqual({ status: 400, body: { error: 'id is required' } })
+    expect(await request(base, stagePath, {
+      method: 'POST',
+      body: { id: 'inb_0123456789abcdef0123456789abcdef', stage: 2 },
+    })).toEqual({ status: 400, body: { error: 'stage must be a string' } })
+    expect(await request(base, stagePath, {
+      method: 'POST',
+      body: { id: 'inb_0123456789abcdef0123456789abcdef', stage: 'done' },
+    })).toEqual({ status: 400, body: { error: 'stage contains unknown value done' } })
+    expect(await request(base, stagePath, {
+      method: 'POST',
+      body: { id: 'inb_0123456789abcdef0123456789abcdef', stage: 'discussing' },
+    })).toEqual({ status: 400, body: { error: '收件箱条目不存在：inb_0123456789abcdef0123456789abcdef' } })
+
+    const brokenBase = await startServer(routeDeps(root, {
+      inbox: async () => {
+        throw new Error('收件箱读取失败')
+      },
+    }))
+    expect(await request(brokenBase, urlFor(WIKI_INBOX_PATH)))
+      .toEqual({ status: 400, body: { error: '收件箱读取失败' } })
   })
 })

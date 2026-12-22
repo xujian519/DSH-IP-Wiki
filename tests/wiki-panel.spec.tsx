@@ -37,6 +37,7 @@ import type {
   LegacyMigrationEntryOriginal as MigrationOriginal,
   LegacyMigrationFlag,
 } from '../src/host/legacy-migration'
+import type { InboxItem, WikiInboxDetail } from '../src/host/wiki-inbox'
 import type {
   LegacyMigrationArchiveBrowseRow,
   LegacyMigrationArchivePage,
@@ -708,7 +709,66 @@ const MIGRATION_PROPOSAL = proposal('bt_migration', 'migration', [
   change({ id: 'chg_mig', action: 'merge', target_id: 'kp_A', risk: 'key', reason: '合并旧条目' }),
 ])
 
+function inboxItem(over: Partial<InboxItem> = {}): InboxItem {
+  return {
+    schema_version: 1,
+    id: 'inb_0123456789abcdef0123456789abcdef',
+    source_id: 'src_inb0123456789abcdef0123456789abcdef',
+    stage: 'received',
+    duplicate: false,
+    title: '关于创造性的判决',
+    source_type: 'judgment',
+    confidentiality: 'internal',
+    content_sha256: `sha256:${'c'.repeat(64)}`,
+    captured_at: NOW,
+    imported_at: NOW,
+    media_type: 'text/plain',
+    bytes: 12,
+    origin: { kind: 'clip' },
+    ...over,
+  }
+}
+
+function inboxDetail(item: InboxItem = inboxItem(), content = '原始判决正文。'): WikiInboxDetail {
+  return {
+    item,
+    source: {
+      schema_version: 1,
+      id: item.source_id,
+      source_type: item.source_type,
+      title: item.title,
+      captured_at: item.captured_at,
+      confidentiality: item.confidentiality,
+      origin: item.origin,
+      files: [{
+        asset_id: 'as_inb0123456789abcdef0123456789abcdef',
+        path: `sources/${item.source_id}/assets/original.txt`,
+        media_type: item.media_type,
+        bytes: item.bytes,
+        sha256: item.content_sha256,
+      }],
+      extracted_text: [{
+        path: `sources/${item.source_id}/extracted/content.txt`,
+        extractor: 'raw-text',
+        extractor_version: '1',
+      }],
+    },
+    content,
+  }
+}
+
 interface StubOptions {
+  readonly inboxItems?: readonly InboxItem[]
+  readonly inboxDetails?: Readonly<Record<string, WikiInboxDetail>>
+  readonly inboxCreated?: InboxItem
+  readonly failInbox?: string
+  readonly pendingInbox?: boolean
+  readonly failInboxItem?: string
+  readonly pendingInboxItem?: boolean
+  readonly failInboxAdd?: string
+  readonly pendingInboxAdd?: boolean
+  readonly failInboxStage?: string
+  readonly pendingInboxStage?: boolean
   readonly tags?: readonly WikiTagSummary[]
   readonly proposals?: readonly WikiProposal[]
   readonly rows?: readonly WikiListRow[]
@@ -763,7 +823,8 @@ function oldApi(calls: string[]): Omit<HostApi,
   'fetchWikiSnapshot' | 'fetchWikiProposals' | 'fetchWikiProposal' | 'confirmWikiProposal' | 'rejectWikiProposal'
   | 'fetchWikiTags' | 'fetchWikiTagCenter' | 'createWikiTagMerge' | 'createWikiTagUpdate' | 'createWikiTagUnmerge'
   | 'fetchWikiPages' | 'fetchWikiSearch' | 'fetchWikiDocument'
-  | 'fetchWikiMigration' | 'fetchWikiMigrationEntry' | 'fetchWikiMigrationArchive' | 'decideWikiMigration' | 'reopenWikiMigration'> {
+  | 'fetchWikiMigration' | 'fetchWikiMigrationEntry' | 'fetchWikiMigrationArchive' | 'decideWikiMigration' | 'reopenWikiMigration'
+  | 'fetchWikiInbox' | 'fetchWikiInboxItem' | 'addWikiInboxMaterial' | 'setWikiInboxStage'> {
   return {
     async fetchTree() {
       calls.push('tree')
@@ -834,6 +895,8 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
   const old = oldApi(calls)
   const migrationDecisions = new Map<string, LegacyMigrationDecision>()
   const reopenedMigration = new Set<string>()
+  const inboxItems = [...(options.inboxItems ?? [])]
+  const inboxTexts = new Map<string, string>()
   for (const item of options.migration?.entries ?? []) {
     if (item.decision !== null) migrationDecisions.set(item.content_sha256, item.decision)
   }
@@ -1106,6 +1169,48 @@ function stubWikiApi(options: StubOptions = {}): StubApi {
         reopened_at: NOW,
         rejected_proposal: pendingId !== undefined,
       }
+    },
+    async fetchWikiInbox() {
+      calls.push('inbox')
+      if (options.pendingInbox === true) return new Promise<InboxItem[]>(() => {})
+      if (options.failInbox !== undefined) throw new Error(options.failInbox)
+      return [...inboxItems]
+    },
+    async fetchWikiInboxItem(id) {
+      calls.push(`inbox-item:${id}`)
+      if (options.pendingInboxItem === true) return new Promise<WikiInboxDetail>(() => {})
+      if (options.failInboxItem !== undefined) throw new Error(options.failInboxItem)
+      const found = inboxItems.find(item => item.id === id)
+      const explicit = (options.inboxDetails ?? {})[id]
+      if (explicit !== undefined) return found === undefined ? explicit : { ...explicit, item: found }
+      if (found === undefined) throw new Error(`no inbox item ${id}`)
+      return inboxDetail(found, inboxTexts.get(id) ?? '原始判决正文。')
+    },
+    async addWikiInboxMaterial(request) {
+      calls.push(`inbox-add:${request.origin.kind}:${request.title}`)
+      if (options.pendingInboxAdd === true) return new Promise<InboxItem>(() => {})
+      if (options.failInboxAdd !== undefined) throw new Error(options.failInboxAdd)
+      const created = options.inboxCreated ?? inboxItem({
+        id: `inb_${String(inboxItems.length + 1).padStart(32, '0')}`,
+        title: request.title,
+        source_type: request.source_type,
+        confidentiality: request.confidentiality,
+        origin: request.origin,
+        bytes: request.text.length,
+      })
+      inboxItems.unshift(created)
+      inboxTexts.set(created.id, request.text)
+      return created
+    },
+    async setWikiInboxStage(id, stage) {
+      calls.push(`inbox-stage:${id}:${stage}`)
+      if (options.pendingInboxStage === true) return new Promise<InboxItem>(() => {})
+      if (options.failInboxStage !== undefined) throw new Error(options.failInboxStage)
+      const index = inboxItems.findIndex(item => item.id === id)
+      const base = index === -1 ? inboxItem({ id }) : (inboxItems[index] as InboxItem)
+      const updated = { ...base, stage }
+      if (index !== -1) inboxItems[index] = updated
+      return updated
     },
   }
 }
@@ -2855,5 +2960,196 @@ describe('the v1 knowledge panel', () => {
     await view.click(buttonWithText(view, '检索'))
     expect(view.text()).not.toContain('检索坏了')
     await view.unmount()
+  })
+})
+
+function inboxButton(view: Mounted): HTMLElement {
+  return defined(view.all('button.iw-row').find(button => button.textContent?.includes('收件箱')))
+}
+
+describe('the material inbox view', () => {
+  it('opens from the home action and shows loading, empty and error states', async () => {
+    const { view } = await mountWiki()
+    expect(view.text()).toContain('整理一份材料')
+    await view.click(buttonWithText(view, '选择材料'))
+    await view.flush()
+    expect(view.text()).toContain('放入原始材料')
+    expect(view.text()).toContain('收件箱还是空的。')
+    expect(view.text()).toContain('从上方选择一份材料查看原文。')
+    await view.unmount()
+
+    const pending = await mountWiki({ pendingInbox: true })
+    await pending.view.click(inboxButton(pending.view))
+    await pending.view.flush()
+    expect(pending.view.text()).toContain('正在读取…')
+    await pending.view.unmount()
+
+    const failing = await mountWiki({ failInbox: '收件箱读取失败' })
+    await failing.view.click(inboxButton(failing.view))
+    await failing.view.flush()
+    expect(failing.view.text()).toContain('收件箱读取失败')
+    await failing.view.click(buttonWithText(failing.view, '重试'))
+    await failing.view.flush()
+    expect(failing.api.calls.filter(call => call === 'inbox')).toHaveLength(2)
+    await failing.view.unmount()
+  })
+
+  it('lists items, opens a detail, starts organizing and reports load failures', async () => {
+    const clip = inboxItem({ id: 'inb_aaaa0000000000000000000000000000', title: '粘贴判决' })
+    const fileItem = inboxItem({
+      id: 'inb_bbbb0000000000000000000000000000',
+      title: '文件材料',
+      duplicate: true,
+      source_type: 'article',
+      confidentiality: 'public',
+      origin: { kind: 'file', supplied_name: 'note.md' },
+      stage: 'discussing',
+    })
+    const { view, api } = await mountWiki({
+      inboxItems: [clip, fileItem],
+      inboxDetails: { [clip.id]: inboxDetail(clip, '判决原文第一段。') },
+    })
+    await view.click(inboxButton(view))
+    await view.flush()
+    expect(view.text()).toContain('粘贴判决')
+    expect(view.text()).toContain('文件材料')
+    expect(view.text()).toContain('同正文重复')
+    expect(view.text()).toContain('note.md')
+    expect(view.text()).toContain('2')
+
+    await view.click(defined(view.all('button.iw-wiki-inbox-item')[0]))
+    await view.flush()
+    expect(view.text()).toContain('判决原文第一段。')
+    expect(view.text()).toContain('开始整理')
+    expect(view.text()).toContain(clip.source_id)
+    await view.click(buttonWithText(view, '开始整理'))
+    await view.flush()
+    expect(api.calls).toContain(`inbox-stage:${clip.id}:discussing`)
+    expect(view.text()).toContain('已标记为整理中。请在 DSH 会话里讨论这份材料，再生成待确认提案。')
+    expect(view.all('.iw-chip-ok')).toHaveLength(1)
+    await view.click(buttonWithText(view, '知道了'))
+    expect(view.all('.iw-chip-ok')).toHaveLength(0)
+
+    const inboxRefresh = defined(view.all('button').find(button => (
+      button.textContent === '刷新' && button.closest('.iw-wiki-inbox') !== null
+    )))
+    await view.click(inboxRefresh)
+    await view.flush()
+    expect(api.calls.filter(call => call === 'inbox').length).toBeGreaterThan(1)
+    await view.unmount()
+
+    const detailFailing = await mountWiki({ inboxItems: [clip], failInboxItem: '详情读取失败' })
+    await detailFailing.view.click(inboxButton(detailFailing.view))
+    await detailFailing.view.flush()
+    await detailFailing.view.click(defined(detailFailing.view.all('button.iw-wiki-inbox-item')[0]))
+    await detailFailing.view.flush()
+    expect(detailFailing.view.text()).toContain('详情读取失败')
+    await detailFailing.view.unmount()
+
+    const detailPending = await mountWiki({ inboxItems: [clip], pendingInboxItem: true })
+    await detailPending.view.click(inboxButton(detailPending.view))
+    await detailPending.view.flush()
+    await detailPending.view.click(defined(detailPending.view.all('button.iw-wiki-inbox-item')[0]))
+    await detailPending.view.flush()
+    expect(detailPending.view.text()).toContain('正在读取…')
+    await detailPending.view.unmount()
+
+    const stageFailing = await mountWiki({ inboxItems: [clip], failInboxStage: '整理失败' })
+    await stageFailing.view.click(inboxButton(stageFailing.view))
+    await stageFailing.view.flush()
+    await stageFailing.view.click(defined(stageFailing.view.all('button.iw-wiki-inbox-item')[0]))
+    await stageFailing.view.flush()
+    await stageFailing.view.click(buttonWithText(stageFailing.view, '开始整理'))
+    await stageFailing.view.flush()
+    expect(stageFailing.view.text()).toContain('整理失败')
+    await stageFailing.view.unmount()
+  })
+
+  it('validates the material form and imports linked, file and pasted materials', async () => {
+    const { view, api } = await mountWiki()
+    await view.click(inboxButton(view))
+    await view.flush()
+    const submit = (): HTMLElement => buttonWithText(view, '放入收件箱')
+    await view.click(submit())
+    expect(view.text()).toContain('请填写材料标题')
+    await view.type(view.input('input[aria-label="标题"]'), '网页材料')
+    await view.click(submit())
+    expect(view.text()).toContain('请粘贴或选择材料原文')
+    await selectOption(view.one('select[aria-label="来源方式"]'), 'url')
+    await view.click(submit())
+    expect(view.text()).toContain('请填写网页链接')
+    await view.type(view.input('input[aria-label="链接"]'), 'https://example.com/a')
+    await view.type(view.input('textarea[aria-label="原文或摘录"]'), '网页原文快照。')
+    await selectOption(view.one('select[aria-label="材料类型"]'), 'webpage')
+    await selectOption(view.one('select[aria-label="保密"]'), 'public')
+    await view.click(submit())
+    await view.flush()
+    expect(api.calls).toContain('inbox-add:url:网页材料')
+    expect(view.text()).toContain('已写入 Raw 并放入收件箱')
+    expect(view.text()).toContain('网页原文快照。')
+    expect(view.input('input[aria-label="标题"]').value).toBe('')
+
+    await selectOption(view.one('select[aria-label="来源方式"]'), 'file')
+    await view.type(view.input('input[aria-label="标题"]'), '文件材料')
+    await view.click(submit())
+    expect(view.text()).toContain('请选择文本或 Markdown 文件')
+    const fileInput = view.one('input[type="file"]') as HTMLInputElement
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })) })
+    await view.flush()
+    expect(view.text()).not.toContain('note.md')
+    const file = new File(['文件正文。'], 'note.md', { type: 'text/markdown' })
+    Object.defineProperty(file, 'text', { value: async () => '文件正文。' })
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true })
+    await act(async () => { fileInput.dispatchEvent(new Event('change', { bubbles: true })) })
+    await view.flush()
+    expect(view.text()).toContain('note.md')
+    await view.click(submit())
+    await view.flush()
+    expect(api.calls).toContain('inbox-add:file:文件材料')
+    expect(view.text()).toContain('文件正文。')
+
+    await selectOption(view.one('select[aria-label="来源方式"]'), 'clip')
+    await view.type(view.input('input[aria-label="标题"]'), '粘贴材料')
+    await view.type(view.input('textarea[aria-label="原文或摘录"]'), '粘贴正文。')
+    await view.click(submit())
+    await view.flush()
+    expect(api.calls).toContain('inbox-add:clip:粘贴材料')
+    await view.unmount()
+  })
+
+  it('reports duplicate imports, import failures and file read failures', async () => {
+    const duplicate = await mountWiki({ inboxCreated: inboxItem({ duplicate: true, title: '重复材料' }) })
+    await duplicate.view.click(inboxButton(duplicate.view))
+    await duplicate.view.flush()
+    await duplicate.view.type(duplicate.view.input('input[aria-label="标题"]'), '重复材料')
+    await duplicate.view.type(duplicate.view.input('textarea[aria-label="原文或摘录"]'), '粘贴正文。')
+    await duplicate.view.click(buttonWithText(duplicate.view, '放入收件箱'))
+    await duplicate.view.flush()
+    expect(duplicate.view.text()).toContain('相同正文已存在，已追加一条来源记录')
+    expect(duplicate.view.text()).toContain('同正文重复')
+    await duplicate.view.unmount()
+
+    const failing = await mountWiki({ failInboxAdd: '导入失败' })
+    await failing.view.click(inboxButton(failing.view))
+    await failing.view.flush()
+    await failing.view.type(failing.view.input('input[aria-label="标题"]'), '失败材料')
+    await failing.view.type(failing.view.input('textarea[aria-label="原文或摘录"]'), '正文。')
+    await failing.view.click(buttonWithText(failing.view, '放入收件箱'))
+    await failing.view.flush()
+    expect(failing.view.text()).toContain('导入失败')
+    await failing.view.unmount()
+
+    const fileFailing = await mountWiki()
+    await fileFailing.view.click(inboxButton(fileFailing.view))
+    await fileFailing.view.flush()
+    await selectOption(fileFailing.view.one('select[aria-label="来源方式"]'), 'file')
+    const input = fileFailing.view.one('input[type="file"]') as HTMLInputElement
+    const badFile = new File(['x'], 'bad.txt', { type: 'text/plain' })
+    Object.defineProperty(badFile, 'text', { value: async () => { throw new Error('读取文件失败') } })
+    Object.defineProperty(input, 'files', { value: [badFile], configurable: true })
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+    await fileFailing.view.flush()
+    expect(fileFailing.view.text()).toContain('读取文件失败')
+    await fileFailing.view.unmount()
   })
 })

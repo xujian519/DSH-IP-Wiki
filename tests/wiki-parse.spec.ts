@@ -26,6 +26,9 @@ import {
   parseLegacyMigrationReview,
   parseModelSnapshot,
   parseWikiDocumentDetail,
+  parseWikiInboxDetail,
+  parseWikiInboxItem,
+  parseWikiInboxItems,
   parseWikiPages,
   parseWikiProposal,
   parseWikiProposalList,
@@ -1184,5 +1187,81 @@ describe('parseWikiProposal and batch payloads', () => {
       ...BATCH,
       decisions: [{ change_id: 'chg_A', decision: 'bogus', decided_at: 't' }],
     })).toThrow(/change batch decisions\[0\] decision carries no known value: bogus/u)
+  })
+})
+
+describe('parseWikiInbox payloads', () => {
+  const HASH = `sha256:${'c'.repeat(64)}`
+  const INBOX = {
+    schema_version: 1,
+    id: 'inb_0123456789abcdef0123456789abcdef',
+    source_id: 'src_inb0123456789abcdef0123456789abcdef',
+    stage: 'received',
+    duplicate: false,
+    title: '判决',
+    source_type: 'judgment',
+    confidentiality: 'internal',
+    content_sha256: HASH,
+    captured_at: '2026-12-22T08:00:00.000Z',
+    imported_at: '2026-12-22T08:00:00.000Z',
+    media_type: 'text/plain',
+    bytes: 12,
+    origin: { kind: 'clip' },
+  }
+  const SOURCE = {
+    schema_version: 1,
+    id: 'src_inb0123456789abcdef0123456789abcdef',
+    source_type: 'judgment',
+    title: '判决',
+    captured_at: '2026-12-22T08:00:00.000Z',
+    confidentiality: 'internal',
+    origin: { kind: 'clip' },
+    files: [{
+      asset_id: 'as_inb0123456789abcdef0123456789abcdef',
+      path: 'sources/src_inb0123456789abcdef0123456789abcdef/assets/original.txt',
+      media_type: 'text/plain',
+      bytes: 12,
+      sha256: HASH,
+    }],
+    extracted_text: [{
+      path: 'sources/src_inb0123456789abcdef0123456789abcdef/extracted/content.txt',
+      extractor: 'raw-text',
+      extractor_version: '1',
+    }],
+  }
+
+  it('reads an inbox item, list and detail', () => {
+    expect(parseWikiInboxItem(INBOX)).toEqual(INBOX)
+    expect(parseWikiInboxItem({ ...INBOX, stage: 'discussing', duplicate: true }))
+      .toMatchObject({ stage: 'discussing', duplicate: true })
+    expect(parseWikiInboxItems({ items: [INBOX] })).toEqual([INBOX])
+    expect(parseWikiInboxItems({})).toEqual([])
+    expect(parseWikiInboxDetail({ item: INBOX, source: SOURCE, content: '判决正文' })).toEqual({
+      item: INBOX,
+      source: SOURCE,
+      content: '判决正文',
+    })
+  })
+
+  it('names malformed inbox segments', () => {
+    expect(() => parseWikiInboxItem('nope')).toThrow(/wiki inbox item is not an object/u)
+    expect(() => parseWikiInboxItems(5)).toThrow(/wiki inbox list is not an object/u)
+    expect(() => parseWikiInboxItems({ items: [{}] })).toThrow(/wiki inbox\[0\] id is missing/u)
+    expect(() => parseWikiInboxItem({ ...INBOX, stage: 'done' }))
+      .toThrow(/wiki inbox item stage carries no known value: done/u)
+    expect(() => parseWikiInboxItem({ ...INBOX, source_type: 'bogus' }))
+      .toThrow(/wiki inbox item source_type carries no known value: bogus/u)
+    expect(() => parseWikiInboxItem({ ...INBOX, confidentiality: 'bogus' }))
+      .toThrow(/wiki inbox item confidentiality carries no known value: bogus/u)
+    expect(() => parseWikiInboxItem({ ...INBOX, bytes: '12' }))
+      .toThrow(/wiki inbox item bytes is missing/u)
+    expect(() => parseWikiInboxItem({ ...INBOX, bytes: Number.POSITIVE_INFINITY }))
+      .toThrow(/wiki inbox item bytes is missing/u)
+    expect(() => parseWikiInboxItem({ ...INBOX, origin: { kind: 'bogus' } }))
+      .toThrow(/wiki inbox item origin kind carries no known value: bogus/u)
+    expect(() => parseWikiInboxDetail({ item: INBOX, source: SOURCE, content: '' }))
+      .toThrow(/wiki inbox detail content is missing/u)
+    expect(() => parseWikiInboxDetail({ item: INBOX, source: {}, content: 'x' }))
+      .toThrow(/source manifest\[0\].*id is missing/u)
   })
 })
